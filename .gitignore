@@ -4,5 +4,6 @@ obj/
 .vs/
 *.user
 
-# the built app is produced from source; rebuild with: dotnet publish SN30ProXInput -c Release -o dist
-dist/*.exe
+# built app and release packages (rebuild with dotnet publish / tools\build-release.ps1)
+dist/
+release/

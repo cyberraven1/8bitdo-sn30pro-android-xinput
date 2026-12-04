@@ -499,8 +499,8 @@ static class Program
         var opt = Options.Parse(args);
         if (opt == null) return 1;
 
-        Console.WriteLine("SN30ProXInput 2.3 - 8BitDo (Android mode) -> virtual Xbox 360 controller");
-        Console.WriteLine("Based on SN30pro-Xcloud_Windows by Volanaro.\n");
+        Console.WriteLine("SN30ProXInput 2.4 - 8BitDo (Android mode) -> virtual Xbox 360 controller");
+        Console.WriteLine("Inspired by SN30pro-Xcloud_Windows by Volanaro.\n");
 
         if (opt.List) { ListDevices(); return 0; }
         if (opt.Dump) { Diagnostics.Dump(opt.DumpSeconds); return 0; }

@@ -9,7 +9,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>SN30ProXInput</AssemblyName>
     <RootNamespace>SN30ProXInput</RootNamespace>
-    <Version>2.3.0</Version>
+    <Version>2.4.0</Version>
 
     <!-- One small .exe that uses the .NET 8 runtime already installed on this PC -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

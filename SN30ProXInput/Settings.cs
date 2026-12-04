@@ -145,6 +145,9 @@ sealed class Settings
     /// <summary>Per-game profiles, switched automatically by the game window in front.</summary>
     public List<ControlProfile> Games { get; set; } = new();
 
+    /// <summary>The user said "No" to installing missing drivers at startup (the tray menu can still install them).</summary>
+    public bool DriverPromptDeclined { get; set; }
+
     /// <summary>Show a notification when a game profile switches on or off.</summary>
     public bool ProfileNotifications { get; set; } = true;
 

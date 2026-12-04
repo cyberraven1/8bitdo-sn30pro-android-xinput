@@ -73,6 +73,15 @@ sealed class TrayContext : ApplicationContext
                 MessageBox.Show("Couldn't find tools\\fix-bluetooth-power.ps1 next to the app.", "SN30ProXInput");
         };
         menu.Items.Add(powerFix);
+        menu.Items.Add("Install / check drivers (ViGEmBus, HidHide)...", null, (_, _) =>
+        {
+            Settings.Update(x => x.DriverPromptDeclined = false);
+            if (DriverSetup.OfferInstall(null, firstRun: false))
+            {
+                ExitApp();
+                DriverSetup.RestartApp(tray: false);
+            }
+        });
         menu.Items.Add("Open troubleshooting log", null, (_, _) => OpenLog());
         menu.Items.Add("Exit (stop virtual controller)", null, (_, _) => ExitApp());
 

@@ -362,6 +362,7 @@ sealed class Options
 {
     public int? Pid;
     public bool Nintendo, Monitor, List, ConsoleOnly, StartInTray, Dump;
+    public int AfterPid;
     public int DumpSeconds = 20;
     public string? RumbleHex; public int RumbleMs;
 
@@ -377,6 +378,8 @@ sealed class Options
                 case "--list": o.List = true; break;
                 case "--console": o.ConsoleOnly = true; break;
                 case "--tray": o.StartInTray = true; break;
+                case "--after" when i + 1 < args.Length && int.TryParse(args[i + 1], out int pid):
+                    o.AfterPid = pid; i++; break;
                 case "--rumble-test" when i + 2 < args.Length:
                     o.RumbleHex = args[++i]; o.RumbleMs = int.Parse(args[++i]); break;
                 case "--dump": o.Dump = true;
@@ -485,7 +488,9 @@ static class Program
     {
         // This is a windowed app (no console by default). Console-style options get a console:
         // the terminal they were run from, or a new console window for --console / --monitor.
-        if (args.Any(a => a.ToLowerInvariant() is not ("--tray" or "--nintendo")))
+        var consoleArgs = args.Where((a, i) => a.ToLowerInvariant() is not ("--tray" or "--nintendo" or "--after")
+                                               && !(i > 0 && args[i - 1].Equals("--after", StringComparison.OrdinalIgnoreCase)));
+        if (consoleArgs.Any())
         {
             if (!AttachConsole(-1) && args.Any(a => a.ToLowerInvariant() is "--console" or "--monitor"))
                 AllocConsole();
@@ -500,6 +505,12 @@ static class Program
         if (opt.List) { ListDevices(); return 0; }
         if (opt.Dump) { Diagnostics.Dump(opt.DumpSeconds); return 0; }
         if (opt.RumbleHex != null) { Diagnostics.RumbleTest(opt.RumbleHex, opt.RumbleMs); return 0; }
+
+        // Restarted after installing drivers: wait for the previous copy to finish exiting.
+        if (opt.AfterPid > 0)
+        {
+            try { using var prev = Process.GetProcessById(opt.AfterPid); prev.WaitForExit(15000); } catch { }
+        }
 
         // Only one copy may run (two would create two virtual controllers).
         // A second launch just asks the running copy to show its window.
@@ -518,6 +529,12 @@ static class Program
         ProfileResolver.Start(cts.Token);   // per-game profiles follow the window in front
 
         bool gui = !opt.ConsoleOnly;
+        if (gui)
+        {
+            Application.SetHighDpiMode(HighDpiMode.SystemAware);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+        }
 
         // Self-repair after the folder was moved: HidHide allow-list and the startup shortcut.
         if (HidHideHelper.EnsureAppAllowed() is string fixedMsg) { Live.Notices.Enqueue(fixedMsg); Console.WriteLine(fixedMsg); }
@@ -541,6 +558,18 @@ static class Program
             Console.WriteLine("\nRunning in view-only mode: showing controller input, no virtual Xbox controller.\n");
         }
 
+        // First run on a new PC: offer to install the drivers (once - the tray menu can do it later).
+        if (gui && DriverSetup.Missing().Count > 0 && !Settings.Current.DriverPromptDeclined)
+        {
+            if (DriverSetup.OfferInstall(null, firstRun: true))
+            {
+                client?.Dispose();
+                DriverSetup.RestartApp(opt.StartInTray);
+                return 0;
+            }
+            if (DriverSetup.Missing().Count > 0) Settings.Update(s => s.DriverPromptDeclined = true);
+        }
+
         Log.Info($"SN30ProXInput started from {Environment.ProcessPath} (ViGEmBus {(client != null ? "ok" : "missing")})");
         var pads = new[] { new VirtualPad(client, 1), new VirtualPad(client, 2) };
         var pad = pads[0];
@@ -555,9 +584,6 @@ static class Program
                 var worker = new Thread(() => Run(pads, opt, cts.Token)) { IsBackground = true, Name = "controller" };
                 worker.Start();
 
-                Application.SetHighDpiMode(HighDpiMode.SystemAware);
-                Application.EnableVisualStyles();
-                Application.SetCompatibleTextRenderingDefault(false);
                 using (var tray = new TrayContext(cts, opt.StartInTray, pad))
                 {
                     var showWaiter = new Thread(() =>

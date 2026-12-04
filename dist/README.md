@@ -150,6 +150,19 @@ If a second 8BitDo (Android mode) connects, it becomes **player 2** with its own
 remaps and turbo apply to both. Shortcuts, desktop mode and macros use player 1. The viewer shows
 "PLAYER 2 CONNECTED".
 
+## If the controller stops responding
+
+If the controller stays "connected" but stops sending input, the usual cause is Windows power-saving putting
+the Bluetooth radio (USB selective suspend) or the controller's Bluetooth link to sleep. On this PC
+(MediaTek MT7921 radio) that power-saving has been switched off with `tools\fix-bluetooth-power.ps1`:
+- "Allow the computer to turn off this device" is off for the Bluetooth radio, its USB hub and the 8BitDo link
+- the radio's idle (selective) suspend is off
+
+The original values are saved in `%LOCALAPPDATA%\SN30ProXInput\bluetooth-power-backup.json`, and
+`tools\undo-bluetooth-power-fix.ps1` (run as administrator) puts them back. Re-pairing the controller creates a
+new Bluetooth link with power-saving on again. The app notices this when the controller connects and suggests
+tray menu → **Fix Bluetooth power settings...**, which re-runs the fix (one admin prompt).
+
 ## Connection stats and troubleshooting
 
 The viewer shows how often the controller sends updates while you move it

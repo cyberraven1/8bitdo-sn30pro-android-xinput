@@ -643,6 +643,7 @@ static class Program
         readonly int _player;
         readonly Options _opt;
         Thread? _thread;
+        DateTime _lastInput = DateTime.MinValue;
         public volatile bool Finished;
         public string DevicePath => _src.Device.DevicePath;
 
@@ -677,6 +678,7 @@ static class Program
                 Log.Info($"Player {_player} connected: {name} [{_src.Device.VendorID:X4}:{_src.Device.ProductID:X4}] via {_src.Decoder.Description}");
                 if (_opt.Monitor && _src.Decoder is DescriptorDecoder dd)
                     Console.WriteLine("Controller reports these inputs:" + Environment.NewLine + dd.Summary);
+                _ = Task.Run(PowerCheck.CheckOnConnect);   // warn if Windows may put the Bluetooth link to sleep
 
                 Pump(ct);
             }
@@ -699,7 +701,8 @@ static class Program
                     if (Settings.Current.ConnectionNotifications)
                         Live.Notices.Enqueue(_player == 1 ? "8BitDo disconnected - it will reconnect automatically." : "Player 2's 8BitDo disconnected.");
                     Console.WriteLine($"\nPlayer {_player} disconnected - will reconnect automatically.");
-                    Log.Info($"Player {_player} disconnected");
+                    string silent = _lastInput == DateTime.MinValue ? "no input received" : $"last input {(DateTime.Now - _lastInput).TotalSeconds:0} s before";
+                    Log.Info($"Player {_player} disconnected ({silent})");
                 }
                 Finished = true;
             }
@@ -746,6 +749,7 @@ static class Program
                         if (n <= 0 || !src.Decoder.Decode(buf, n, state)) continue;
                         haveState = true;
                         stats.OnReport(Stopwatch.GetTimestamp());
+                        _lastInput = DateTime.Now;
                     }
                     else if (!haveState || (wake == 0 && !wasTimed)) continue; // nothing changed, nothing timed
 

@@ -62,6 +62,17 @@ sealed class TrayContext : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         BuildSettingsMenu(menu);
         menu.Items.Add(new ToolStripSeparator());
+        var powerFix = new ToolStripMenuItem("Fix Bluetooth power settings...")
+        {
+            ToolTipText = "Stops Windows from putting the Bluetooth radio / controller link to sleep,\n" +
+                          "which can make the controller stop responding. Needs admin (one prompt).",
+        };
+        powerFix.Click += (_, _) =>
+        {
+            if (!PowerCheck.RunFix())
+                MessageBox.Show("Couldn't find tools\\fix-bluetooth-power.ps1 next to the app.", "SN30ProXInput");
+        };
+        menu.Items.Add(powerFix);
         menu.Items.Add("Open troubleshooting log", null, (_, _) => OpenLog());
         menu.Items.Add("Exit (stop virtual controller)", null, (_, _) => ExitApp());
 

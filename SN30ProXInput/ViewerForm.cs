@@ -89,9 +89,9 @@ sealed class ViewerForm : Form
     readonly Font _status = new("Segoe UI Semibold", 11f);
     readonly Font _mono = new("Consolas", 9.5f);
     // fonts used inside the scaled controller drawing (sizes in render pixels)
-    readonly Font _face = new("Segoe UI", 27f, FontStyle.Regular, GraphicsUnit.Pixel);
-    readonly Font _shoulder = new("Segoe UI Semibold", 17f, FontStyle.Regular, GraphicsUnit.Pixel);
-    readonly Font _logo = new("Georgia", 21f, FontStyle.Bold | FontStyle.Italic, GraphicsUnit.Pixel);
+    static readonly Font _face = new("Segoe UI", 27f, FontStyle.Regular, GraphicsUnit.Pixel);
+    static readonly Font _shoulder = new("Segoe UI Semibold", 17f, FontStyle.Regular, GraphicsUnit.Pixel);
+    static readonly Font _logo = new("Georgia", 21f, FontStyle.Bold | FontStyle.Italic, GraphicsUnit.Pixel);
     bool _allowClose;
 
     /// <summary>Raised when the user closes the window (it is hidden, not closed).</summary>
@@ -161,6 +161,29 @@ sealed class ViewerForm : Form
         if (st.Turbo.Count > 0) tweaks.Add($"turbo {st.TurboRate}/s");
         Label(g, string.Join("  ·  ", tweaks), _small, TextDim, 470, 34);
         Label(g, "Closing this window keeps it running in the tray", _small, TextDim, 470, 14);
+        // connection stats + mode badges
+        if (Live.Connected) Label(g, Live.Stats, _small, TextDim, 20, H - 52);
+        var badges = new List<(string text, Color color)>();
+        if (Live.Player2Connected) badges.Add(("PLAYER 2 CONNECTED", Color.FromArgb(90, 160, 240)));
+        if (DesktopMode.Active) badges.Add(("DESKTOP MODE", Color.FromArgb(245, 158, 40)));
+        if (MacroEngine.Recording) badges.Add(("● RECORDING MACRO", Color.FromArgb(235, 70, 70)));
+        if (MacroEngine.Playing) badges.Add(("▶ PLAYING MACRO", Color.FromArgb(82, 210, 115)));
+        if (Live.TurboPaused) badges.Add(("TURBO PAUSED", Color.FromArgb(200, 200, 200)));
+        float bx = W - 20;
+        foreach (var (text, color) in badges)
+        {
+            var size = g.MeasureString(text, _small);
+            bx -= size.Width + 12;
+            using (var path = Rounded(new RectangleF(bx, H - 55, size.Width + 8, size.Height + 4), 6))
+            using (var b = new SolidBrush(Color.FromArgb(60, color)))
+            using (var pen = new Pen(color, 1.2f))
+            {
+                g.FillPath(b, path);
+                g.DrawPath(pen, path);
+            }
+            Label(g, text, _small, color, bx + 4, H - 53);
+        }
+
         string nums = $"LX {x.LX,6}  LY {x.LY,6}   RX {x.RX,6}  RY {x.RY,6}   LT {x.LT,3}  RT {x.RT,3}";
         Label(g, nums, _mono, TextDim, 118, H - 28);
 
@@ -174,7 +197,7 @@ sealed class ViewerForm : Form
     }
 
     /// <summary>Draws the controller in render coordinates (also used by the verification overlay).</summary>
-    internal void RenderController(Graphics g, XboxState x)
+    internal static void RenderController(Graphics g, XboxState x)
     {
         using var outline = Outline();
         DrawShoulders(g, outline, x);
@@ -216,7 +239,7 @@ sealed class ViewerForm : Form
         return p;
     }
 
-    void DrawBody(Graphics g, GraphicsPath outline)
+    static void DrawBody(Graphics g, GraphicsPath outline)
     {
         var bounds = outline.GetBounds();
 
@@ -257,7 +280,7 @@ sealed class ViewerForm : Form
 
     // ================= Shoulders =================
 
-    void DrawShoulders(Graphics g, GraphicsPath outline, XboxState x)
+    static void DrawShoulders(Graphics g, GraphicsPath outline, XboxState x)
     {
         // Triggers: a band just behind the bumpers, following the top corners.
         ShoulderBand(g, outline, TriggerOut, new RectangleF(TriggerFromX, 150, TriggerToX - TriggerFromX, TriggerMaxY - 150), x.RT, true);
@@ -306,7 +329,7 @@ sealed class ViewerForm : Form
 
     // ================= D-pad =================
 
-    void DrawDPad(Graphics g, XboxState x)
+    static void DrawDPad(Graphics g, XboxState x)
     {
         float cx = DPadC.X, cy = DPadC.Y, h = DPadHalf, a = DPadArmHalf;
 
@@ -372,7 +395,7 @@ sealed class ViewerForm : Form
 
     // ================= Centre =================
 
-    void DrawXbox(Graphics g, bool on)
+    static void DrawXbox(Graphics g, bool on)
     {
         float cx = XboxC.X, cy = XboxC.Y, r = XboxR;
 
@@ -440,7 +463,7 @@ sealed class ViewerForm : Form
         for (int i = -1; i <= 1; i++) g.DrawLine(pen, cx - 8, cy + i * 5f, cx + 8, cy + i * 5f);
     }
 
-    void DrawStar(Graphics g)
+    static void DrawStar(Graphics g)
     {
         float cx = StarC.X, cy = StarC.Y, r = StarR;
         Circle(g, cx, cy + 2, r, Color.FromArgb(110, 0, 0, 0));
@@ -457,7 +480,7 @@ sealed class ViewerForm : Form
         g.DrawPolygon(pen, pts);
     }
 
-    void DrawHeart(Graphics g)
+    static void DrawHeart(Graphics g)
     {
         // round button below the face buttons: thin double ring and a dithered pixel heart (not mapped)
         float cx = HeartC.X, cy = HeartC.Y, r = HeartR;
@@ -475,7 +498,7 @@ sealed class ViewerForm : Form
                     g.FillRectangle(b, ox + col * p, oy + row * p, p, p);
     }
 
-    void DrawLogo(Graphics g)
+    static void DrawLogo(Graphics g)
     {
         Centered(g, "8BitDo", _logo, Color.FromArgb(110, 0, 0, 0), LogoC.X, LogoC.Y + 1.3f);
         Centered(g, "8BitDo", _logo, Color.FromArgb(96, 98, 104), LogoC.X, LogoC.Y);
@@ -483,7 +506,7 @@ sealed class ViewerForm : Form
 
     // ================= Face buttons =================
 
-    void DrawFace(Graphics g, PointF c, string letter, Color color, bool on)
+    static void DrawFace(Graphics g, PointF c, string letter, Color color, bool on)
     {
         float r = FaceR;
         if (on)
@@ -521,7 +544,7 @@ sealed class ViewerForm : Form
 
     // ================= Sticks =================
 
-    void DrawStick(Graphics g, PointF c, short sx, short sy, bool click)
+    static void DrawStick(Graphics g, PointF c, short sx, short sy, bool click)
     {
         // raised outer ring
         Circle(g, c.X, c.Y + 4, RingR, Color.FromArgb(110, 0, 0, 0));
@@ -615,7 +638,7 @@ sealed class ViewerForm : Form
         {
             _timer.Dispose();
             _small.Dispose(); _status.Dispose(); _mono.Dispose();
-            _face.Dispose(); _shoulder.Dispose(); _logo.Dispose();
+
         }
         base.Dispose(disposing);
     }

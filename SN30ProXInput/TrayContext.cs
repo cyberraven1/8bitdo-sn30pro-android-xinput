@@ -38,9 +38,31 @@ sealed class TrayContext : ApplicationContext
         var menu = new ContextMenuStrip { ShowItemToolTips = true };
         var show = menu.Items.Add("Show controller view", null, (_, _) => ShowViewer());
         show.Font = new Font(show.Font, FontStyle.Bold);
+
+        var overlay = new ToolStripMenuItem("Streaming overlay (for OBS)")
+        {
+            ToolTipText = "A small always-on-top controller display. Right-click it for size and background.",
+        };
+        overlay.Click += (_, _) => ToggleOverlay();
+        menu.Items.Add(overlay);
+
+        var desktop = new ToolStripMenuItem("Desktop mode (controller drives the mouse)")
+        {
+            ToolTipText = "Left stick = mouse, A = click, B = right-click, right stick = scroll.\nShortcut: View+Y.",
+        };
+        desktop.Click += (_, _) => ShortcutRunner.Run(ShortcutAction.ToggleDesktopMode);
+        menu.Items.Add(desktop);
+
+        menu.Opening += (_, _) =>
+        {
+            overlay.Checked = _overlay is { IsDisposed: false, Visible: true };
+            desktop.Checked = DesktopMode.Active;
+        };
+
         menu.Items.Add(new ToolStripSeparator());
         BuildSettingsMenu(menu);
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Open troubleshooting log", null, (_, _) => OpenLog());
         menu.Items.Add("Exit (stop virtual controller)", null, (_, _) => ExitApp());
 
         _tray = new NotifyIcon { Icon = _icon, Text = "SN30ProXInput", ContextMenuStrip = menu, Visible = true };
@@ -51,8 +73,17 @@ sealed class TrayContext : ApplicationContext
             if (_cts.IsCancellationRequested) { ExitApp(); return; }
             string state = Live.Connected ? "connected" : "waiting for 8BitDo";
             string virt = !Live.VigemAvailable ? " (view only)" : Live.VirtualPad ? "" : " (Xbox pad unplugged)";
-            string t = $"SN30ProXInput - {state}{virt}";
+            string mode = DesktopMode.Active ? " - DESKTOP MODE" : MacroEngine.Recording ? " - RECORDING MACRO" : "";
+            string t = $"SN30ProXInput - {state}{virt}{mode}";
             _tray.Text = t.Length > 63 ? t[..63] : t;
+
+            while (Live.Requests.TryDequeue(out var req))
+            {
+                if (req == UiRequest.ToggleViewer)
+                {
+                    if (_viewer.Visible) _viewer.Hide(); else ShowViewer();
+                }
+            }
 
             if (++_ticks % 4 == 0) CheckEightBitDoTools();   // every ~2 s
 
@@ -63,6 +94,7 @@ sealed class TrayContext : ApplicationContext
         // Tell the user when a game profile takes over (or hands back to Default).
         ProfileResolver.Switched += p =>
         {
+            Log.Info($"Profile: {p.Name}");
             if (!Settings.Current.ProfileNotifications) return;
             string turbo = p.Turbo.Count > 0 ? $" - turbo on {string.Join(", ", p.Turbo)}" : "";
             Live.Notices.Enqueue(p.IsDefault ? "Default profile active." : $"Game profile active: {p.Name}{turbo}");
@@ -161,6 +193,25 @@ sealed class TrayContext : ApplicationContext
         menu.Items.Add(startup);
     }
 
+    OverlayForm? _overlay;
+
+    void ToggleOverlay()
+    {
+        if (_overlay is { IsDisposed: false, Visible: true }) { _overlay.Close(); return; }
+        _overlay = new OverlayForm(_icon);
+        _overlay.Show();
+    }
+
+    static void OpenLog()
+    {
+        try
+        {
+            if (!File.Exists(Log.FilePath)) Log.Info("Log opened");
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Log.FilePath) { UseShellExecute = true });
+        }
+        catch (Exception e) { MessageBox.Show("Couldn't open the log: " + e.Message, "SN30ProXInput"); }
+    }
+
     SettingsForm? _settings;
 
     void ShowSettings()
@@ -231,6 +282,8 @@ sealed class TrayContext : ApplicationContext
         _cts.Cancel();
         _tray.Visible = false;
         _settings?.Close();
+        _overlay?.Close();
+        DesktopMode.Active = false;
         _viewer.CloseForExit();
         ExitThread();
     }

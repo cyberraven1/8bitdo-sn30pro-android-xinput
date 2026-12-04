@@ -1,4 +1,4 @@
-# SN30ProXInput 2.2
+# SN30ProXInput 2.3
 
 Makes an 8BitDo SN30 Pro for Android (the Xbox Cloud Gaming edition) show up in Windows as an
 Xbox 360 (XInput) controller, for Xbox Cloud Gaming, Game Pass and anything else that only supports Xbox pads.
@@ -17,6 +17,9 @@ Rebuilt from SN30pro-Xcloud_Windows v1.0.1 by Volanaro, with these changes:
 | No settings | Nintendo layout, stick/trigger deadzones, notifications, start with Windows |
 | No turbo (the controller has none either) | Software turbo per button, adjustable speed |
 | One setup for everything | Per-game profiles that switch automatically, including cloud games in a browser |
+| Fixed button layout | Remap any button (to a button, a key or nothing), stick curves/sensitivity/anti-deadzone |
+| No shortcuts | View+button shortcuts: screenshot, clip, volume, desktop mode, turbo pause, macros |
+| - | Desktop mode, macros, streaming overlay, two-controller support, connection stats, log |
 | HidHide set up by hand | Re-registers itself with HidHide after a move or re-pairing |
 
 ## Setup
@@ -36,6 +39,8 @@ Turn the controller on. The app runs in the tray by the clock (possibly under th
 
 - **Click** the tray icon to open the live controller view. Closing the view just hides it.
 - **Right-click** the tray icon for:
+  - **Streaming overlay (for OBS):** see below
+  - **Desktop mode:** the controller drives the mouse (see below)
   - **Controller settings & game profiles...:** opens the Settings window (see below)
   - **Active profile:** which profile is in use right now
   - **Unplug Xbox controller while 8BitDo is off:** so games don't see an idle pad
@@ -44,6 +49,7 @@ Turn the controller on. The app runs in the tray by the clock (possibly under th
   - **Pause hiding while 8BitDo software is open** (off by default): a fallback that turns hiding off while
     8BitDo Ultimate Software or the Firmware Updater is running. You shouldn't need it (see below).
   - **Start with Windows**
+  - **Open troubleshooting log**
   - **Exit:** stops the virtual controller
 
 Settings are saved in `%APPDATA%\SN30ProXInput\settings.json`.
@@ -52,13 +58,22 @@ Settings are saved in `%APPDATA%\SN30ProXInput\settings.json`.
 
 Right-click the tray icon → **Controller settings & game profiles...** Changes apply instantly.
 
-Each profile has:
-- **Nintendo layout:** swap A/B and X/Y
-- **Left / right stick deadzone:** ignore small stick movements (helps if a stick drifts)
-- **Trigger deadzone:** ignore light trigger touches
-- **Turbo:** tick any of A, B, X, Y, LB, RB, LT, RT. While you hold that button, the game receives
-  rapid repeated presses at the chosen speed (2-30 presses per second). The controller itself has
-  no turbo; this is done by the app. The viewer marks turbo buttons with an orange **T**.
+Each profile has three pages:
+- **General**
+  - **Nintendo layout:** swap A/B and X/Y
+  - **Left / right stick deadzone:** ignore small stick movements (helps if a stick drifts)
+  - **Trigger deadzone:** ignore light trigger touches
+  - **Turbo:** tick any of A, B, X, Y, LB, RB, LT, RT. While you hold that button, the game receives
+    rapid repeated presses at the chosen speed (2-30 presses per second). The controller itself has
+    no turbo; this is done by the app. The viewer marks turbo buttons with an orange **T**.
+- **Sticks** (per stick)
+  - **Response curve:** "Smooth/Precise centre" gives finer aiming near the middle; "Fast start" reacts sooner
+  - **Sensitivity:** above 100% reaches full speed before the stick is all the way out
+  - **Anti-deadzone:** for games with a big built-in deadzone, so tiny movements still register
+  - **Invert up/down**
+  - **Swap sticks** and **D-pad moves the left stick** (for games without D-pad support)
+- **Remap:** make any button act as another button, a keyboard key, or nothing. Unlike the controller's own
+  swap (★), this works for every button, including the D-pad, View, Menu, triggers and the Xbox button.
 
 **Default** is used whenever no game profile matches. To add a game profile:
 1. Start the game. For Xbox Cloud Gaming, open the game's page in the browser.
@@ -73,6 +88,74 @@ the viewer while tuning.
 - **Window title contains:** optional. Needed for cloud games, which all run in the browser
   (for example program `msedge` with title `Forza`). Adding a browser window fills this in automatically.
 - A notification shows when a game profile switches on or off. You can turn this off at the bottom of the window.
+
+## Shortcuts (hold View + press a button)
+
+Hold **View** and press another button. The game doesn't see shortcut presses. A quick tap of View on its
+own still reaches the game, slightly delayed (when you let go). Holding View on its own for 0.7 s passes it
+through as a normal hold. You can pick a different shortcut button (or turn shortcuts off) and change every
+binding in Settings → **Shortcuts**.
+
+| View + | Does |
+|---|---|
+| RB | Screenshot (Game Bar) |
+| LB | Save the last 30 s of gameplay (needs Game Bar background recording on) |
+| D-pad Up / Down | Volume up / down |
+| D-pad Right | Mute / unmute |
+| Y | Desktop mode on/off |
+| X | Pause / resume turbo |
+| A | Show / hide the controller view |
+| Menu | Start / stop recording a macro |
+| B / L3 / R3 | Play macro 1 / 2 / 3 |
+
+(Holding the Xbox button turns the controller off, which is why shortcuts use View.)
+
+## Desktop mode
+
+Turn on with **View+Y** (or from the tray menu) to drive Windows with the controller, e.g. to browse the
+Xbox Cloud Gaming website. Games don't see the controller while it's on.
+
+| Control | Does |
+|---|---|
+| Left stick | move the mouse (slow near the centre, fast at full tilt) |
+| Right stick | scroll |
+| A / B | left click (hold to drag) / right click |
+| X / Y | Enter / Escape |
+| D-pad | arrow keys |
+| LB / RB | browser back / forward |
+| LT / RT | Task View / switch to the last window |
+| Menu | Start menu |
+| L3 / R3 | middle click / on-screen keyboard |
+
+Mouse and scroll speed are in Settings → **Desktop mode**.
+
+## Macros
+
+Record anything you do on the controller (buttons, sticks, triggers, with timing) and replay it:
+1. Pick the slot to record into in Settings → **Macros** (default: Macro 1).
+2. Press **View+Menu**, do the moves, then press **View+Menu** again to save.
+3. Play it with **View+B** (macro 1), **View+L3** (macro 2) or **View+R3** (macro 3).
+
+Live input is ignored while a macro plays. Macros can be up to 2 minutes long and are kept in the settings file.
+
+## Streaming overlay
+
+Tray menu → **Streaming overlay (for OBS)** shows a small always-on-top copy of the controller view.
+Drag it to move it. Right-click it to change the size, the background (green or magenta for chroma key, or dark)
+and always-on-top. In OBS, add a **Window Capture** of "SN30ProXInput overlay" and a **Chroma Key** filter.
+
+## Two controllers
+
+If a second 8BitDo (Android mode) connects, it becomes **player 2** with its own Xbox controller. Profiles,
+remaps and turbo apply to both. Shortcuts, desktop mode and macros use player 1. The viewer shows
+"PLAYER 2 CONNECTED".
+
+## Connection stats and troubleshooting
+
+The viewer shows how often the controller sends updates while you move it
+(e.g. "updates every 7.5 ms (133/s)"). The controller only sends updates when something changes.
+Tray menu → **Open troubleshooting log** opens `%LOCALAPPDATA%\SN30ProXInput\log.txt`, a record of
+connections, profile switches, shortcuts, HidHide fixes and errors.
 
 ## Using it with 8BitDo Ultimate Software
 
@@ -112,3 +195,5 @@ These were tested on your controller and confirmed:
 - The Xbox button maps to Guide, which may open the Windows Game Bar. You can turn that off in Settings → Gaming → Game Bar.
 - Source code: `SN30ProXInput\`. Rebuild with `dotnet publish SN30ProXInput -c Release -o dist`. Build files go to
   `%LOCALAPPDATA%\SN30ProXInput-build`, outside OneDrive. Only the finished app in `dist\` is synced.
+- Version history: the folder is a git repository, so `git log` lists every saved version. Each version can be
+  rebuilt from source; the exe itself isn't stored in git.

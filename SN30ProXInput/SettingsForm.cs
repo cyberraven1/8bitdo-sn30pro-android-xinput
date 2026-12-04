@@ -157,7 +157,7 @@ sealed class SettingsForm : Form
         var p = new TabPage("Sticks");
         GroupBox StickBox(string title, int top, ComboBox curve, NumericUpDown sens, NumericUpDown anti, CheckBox inv)
         {
-            var g = new GroupBox { Text = title, Bounds = new Rectangle(8, top, 480, 150) };
+            var g = new GroupBox { Text = title, Bounds = new Rectangle(8, top, 480, 140) };
             g.Controls.Add(new Label { Text = "Response curve:", Location = new Point(12, 28), AutoSize = true });
             curve.SetBounds(190, 25, 170, 24);
             foreach (var (label, value) in StickShape.Curves) curve.Items.Add(new Item(label, value.ToString(System.Globalization.CultureInfo.InvariantCulture)));
@@ -166,20 +166,20 @@ sealed class SettingsForm : Form
             sens.Location = new Point(190, 57); g.Controls.Add(sens);
             g.Controls.Add(new Label { Text = "Anti-deadzone (%):", Location = new Point(12, 92), AutoSize = true });
             anti.Location = new Point(190, 89); g.Controls.Add(anti);
-            inv.Location = new Point(12, 120); g.Controls.Add(inv);
+            inv.Location = new Point(12, 112); g.Controls.Add(inv);
             p.Controls.Add(g);
             return g;
         }
         StickBox("Left stick", 8, _lCurve, _lSens, _lAnti, _lInv);
-        StickBox("Right stick", 164, _rCurve, _rSens, _rAnti, _rInv);
-        _swap.Location = new Point(12, 324); p.Controls.Add(_swap);
-        _dpadStick.Location = new Point(12, 350); p.Controls.Add(_dpadStick);
+        StickBox("Right stick", 152, _rCurve, _rSens, _rAnti, _rInv);
+        _swap.Location = new Point(12, 298); p.Controls.Add(_swap);
+        _dpadStick.Location = new Point(12, 322); p.Controls.Add(_dpadStick);
         p.Controls.Add(new Label
         {
             Text = "Curve: \"Smooth/Precise centre\" give finer aiming near the middle; \"Fast start\" reacts sooner.\n" +
                    "Sensitivity above 100% reaches full speed before the stick is all the way out.\n" +
                    "Anti-deadzone: for games with a big built-in deadzone - tiny movements jump past it.",
-            Location = new Point(12, 380), AutoSize = true, MaximumSize = new Size(476, 0), ForeColor = SystemColors.GrayText,
+            Location = new Point(12, 350), AutoSize = true, MaximumSize = new Size(476, 0), ForeColor = SystemColors.GrayText,
         });
 
         _lCurve.SelectedIndexChanged += (_, _) => Edit(q => q.LeftStick.Curve = CurveValue(_lCurve));

@@ -1,0 +1,8 @@
+<Project>
+  <!-- Keep build output (bin/obj) out of OneDrive so rebuilds don't trigger syncing.
+       Only the finished app in ..\dist lives in this folder. -->
+  <PropertyGroup>
+    <BaseOutputPath>$(LOCALAPPDATA)\SN30ProXInput-build\bin\</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(LOCALAPPDATA)\SN30ProXInput-build\obj\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>

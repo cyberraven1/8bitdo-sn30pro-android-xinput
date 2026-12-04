@@ -1,0 +1,8 @@
+# build output (also redirected to %LOCALAPPDATA%\SN30ProXInput-build by Directory.Build.props)
+bin/
+obj/
+.vs/
+*.user
+
+# the built app is produced from source; rebuild with: dotnet publish SN30ProXInput -c Release -o dist
+dist/*.exe

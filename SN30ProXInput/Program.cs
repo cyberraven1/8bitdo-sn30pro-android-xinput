@@ -483,6 +483,16 @@ static class Program
     [DllImport("kernel32.dll")] static extern bool AttachConsole(int processId);
     [DllImport("kernel32.dll")] static extern bool AllocConsole();
 
+    /// <summary>Version from the project file (&lt;Version&gt;), e.g. "2.4" or "2.4.1".</summary>
+    internal static string AppVersion
+    {
+        get
+        {
+            var v = typeof(Program).Assembly.GetName().Version ?? new Version(0, 0);
+            return v.Build > 0 ? $"{v.Major}.{v.Minor}.{v.Build}" : $"{v.Major}.{v.Minor}";
+        }
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
@@ -499,7 +509,7 @@ static class Program
         var opt = Options.Parse(args);
         if (opt == null) return 1;
 
-        Console.WriteLine("SN30ProXInput 2.4 - 8BitDo (Android mode) -> virtual Xbox 360 controller");
+        Console.WriteLine($"SN30ProXInput {AppVersion} - 8BitDo (Android mode) -> virtual Xbox 360 controller");
         Console.WriteLine("Inspired by SN30pro-Xcloud_Windows by Volanaro.\n");
 
         if (opt.List) { ListDevices(); return 0; }

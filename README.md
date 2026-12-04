@@ -55,6 +55,8 @@ dotnet publish SN30ProXInput -c Release -o dist
 ```
 
 `tools\build-release.ps1` builds the standalone release zip (no .NET needed to run it).
+`tools\publish-release.ps1 -Version X.Y.Z` sets the version, builds both zips, tags the commit and publishes the
+GitHub release in one step (add `-DryRun` to try it without publishing).
 
 ## Credits
 

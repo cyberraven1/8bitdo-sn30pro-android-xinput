@@ -52,7 +52,7 @@ sealed class SettingsForm : Form
 
     public SettingsForm(Icon icon)
     {
-        Text = "SN30ProXInput - settings";
+        Text = $"SN30ProXInput {Program.AppVersion} - settings";
         Icon = icon;
         Font = new Font("Segoe UI", 9f);
         FormBorderStyle = FormBorderStyle.FixedDialog;

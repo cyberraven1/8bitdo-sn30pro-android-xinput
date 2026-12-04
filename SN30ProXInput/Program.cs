@@ -59,8 +59,17 @@ sealed class XboxState
     public static XboxState From(PadState s, ControlProfile p, bool forceNintendo)
     {
         var x = From(s, p.NintendoLayout || forceNintendo);
-        (x.LX, x.LY) = Shaping.Stick(x.LX, x.LY, p.LeftStickDeadzone);
-        (x.RX, x.RY) = Shaping.Stick(x.RX, x.RY, p.RightStickDeadzone);
+        if (p.SwapSticks) { (x.LX, x.RX) = (x.RX, x.LX); (x.LY, x.RY) = (x.RY, x.LY); }
+        (x.LX, x.LY) = Shaping.Stick(x.LX, x.LY, p.LeftStickDeadzone, p.LeftStick);
+        (x.RX, x.RY) = Shaping.Stick(x.RX, x.RY, p.RightStickDeadzone, p.RightStick);
+        if (p.DpadToLeftStick && (x.Up || x.Down || x.Left || x.Right))
+        {
+            // D-pad drives the left stick at full tilt (diagonals normalised)
+            double dx = (x.Right ? 1 : 0) - (x.Left ? 1 : 0), dy = (x.Up ? 1 : 0) - (x.Down ? 1 : 0);
+            double len = Math.Sqrt(dx * dx + dy * dy);
+            if (len > 0) { x.LX = (short)Math.Round(dx / len * 32767); x.LY = (short)Math.Round(dy / len * 32767); }
+            x.Up = x.Down = x.Left = x.Right = false;
+        }
         x.LT = Shaping.Trigger(x.LT, p.TriggerDeadzone);
         x.RT = Shaping.Trigger(x.RT, p.TriggerDeadzone);
         return x;
@@ -105,6 +114,54 @@ static class Live
     public static volatile bool VigemAvailable;
     /// <summary>Messages for the tray to show as notifications.</summary>
     public static readonly System.Collections.Concurrent.ConcurrentQueue<string> Notices = new();
+    /// <summary>Requests for the UI thread (e.g. a shortcut toggling the viewer).</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentQueue<UiRequest> Requests = new();
+    /// <summary>Turbo paused with the shortcut.</summary>
+    public static volatile bool TurboPaused;
+    /// <summary>Second controller (player 2) connected.</summary>
+    public static volatile bool Player2Connected;
+    /// <summary>Player 1 connection stats text, e.g. "updates every 7.5 ms (133/s) while moving".</summary>
+    public static volatile string Stats = "";
+}
+
+/// <summary>Measures how often the controller sends updates while it's being moved.</summary>
+sealed class LinkStats
+{
+    readonly Queue<double> _intervals = new();
+    long _lastTicks;
+    int _count;
+    long _windowStart;
+    public int ReportsLastSecond { get; private set; }
+    public double? TypicalIntervalMs { get; private set; }
+
+    public void OnReport(long nowTicks)
+    {
+        double freqMs = Stopwatch.Frequency / 1000.0;
+        if (_lastTicks != 0)
+        {
+            double ms = (nowTicks - _lastTicks) / freqMs;
+            if (ms < 100) // only back-to-back updates (the controller is silent when nothing changes)
+            {
+                _intervals.Enqueue(ms);
+                while (_intervals.Count > 120) _intervals.Dequeue();
+                var sorted = _intervals.OrderBy(v => v).ToList();
+                if (sorted.Count >= 10) TypicalIntervalMs = sorted[sorted.Count / 2];
+            }
+        }
+        _lastTicks = nowTicks;
+        _count++;
+        if (_windowStart == 0) _windowStart = nowTicks;
+        if ((nowTicks - _windowStart) / freqMs >= 1000)
+        {
+            ReportsLastSecond = _count;
+            _count = 0;
+            _windowStart = nowTicks;
+        }
+    }
+
+    public string Describe() => TypicalIntervalMs is double ms
+        ? $"Bluetooth: updates every {ms:0.0} ms ({1000 / ms:0}/s) while moving"
+        : "Bluetooth: move a stick to measure the update rate";
 }
 
 interface IDecoder
@@ -354,8 +411,9 @@ sealed class VirtualPad
     readonly ViGEmClient? _client;
     readonly object _lock = new();
     IXbox360Controller? _pad;
+    public int Player { get; }
 
-    public VirtualPad(ViGEmClient? client) => _client = client;
+    public VirtualPad(ViGEmClient? client, int player = 1) { _client = client; Player = player; }
 
     public void Plug()
     {
@@ -366,8 +424,9 @@ sealed class VirtualPad
             p.AutoSubmitReport = false;
             p.Connect();
             _pad = p;
-            Live.VirtualPad = true;
-            Console.WriteLine("Virtual Xbox 360 controller plugged in.");
+            if (Player == 1) Live.VirtualPad = true;
+            Console.WriteLine($"Virtual Xbox 360 controller {Player} plugged in.");
+            Log.Info($"Virtual Xbox controller {Player} plugged in");
         }
     }
 
@@ -378,8 +437,9 @@ sealed class VirtualPad
             if (_pad == null) return;
             try { _pad.Disconnect(); } catch { }
             _pad = null;
-            Live.VirtualPad = false;
-            Console.WriteLine("Virtual Xbox 360 controller unplugged.");
+            if (Player == 1) Live.VirtualPad = false;
+            Console.WriteLine($"Virtual Xbox 360 controller {Player} unplugged.");
+            Log.Info($"Virtual Xbox controller {Player} unplugged");
         }
     }
 
@@ -481,16 +541,18 @@ static class Program
             Console.WriteLine("\nRunning in view-only mode: showing controller input, no virtual Xbox controller.\n");
         }
 
-        var pad = new VirtualPad(client);
+        Log.Info($"SN30ProXInput started from {Environment.ProcessPath} (ViGEmBus {(client != null ? "ok" : "missing")})");
+        var pads = new[] { new VirtualPad(client, 1), new VirtualPad(client, 2) };
+        var pad = pads[0];
         try
         {
-            // Unless the user wants it removed while the 8BitDo is off, plug it in right away.
+            // Unless the user wants it removed while the 8BitDo is off, plug player 1 in right away.
             if (!Settings.Current.HideVirtualPadWhenOff) pad.Plug();
 
             if (gui)
             {
                 // Controller loop on a background thread, window on this (STA) thread.
-                var worker = new Thread(() => Run(pad, opt, cts.Token)) { IsBackground = true, Name = "controller" };
+                var worker = new Thread(() => Run(pads, opt, cts.Token)) { IsBackground = true, Name = "controller" };
                 worker.Start();
 
                 Application.SetHighDpiMode(HighDpiMode.SystemAware);
@@ -513,109 +575,227 @@ static class Program
             }
             else
             {
-                Run(pad, opt, cts.Token);
+                Run(pads, opt, cts.Token);
             }
         }
         finally
         {
-            pad.Unplug();
+            foreach (var p in pads) p.Unplug();
             client?.Dispose();
+            Log.Info("SN30ProXInput stopped");
         }
 
         Console.WriteLine("\nStopped.");
         return 0;
     }
 
-    static void Run(VirtualPad pad, Options opt, CancellationToken ct)
+    /// <summary>
+    /// Finds controllers and runs one session per controller (up to two: player 1 and player 2),
+    /// each on its own thread with its own virtual Xbox controller.
+    /// </summary>
+    static void Run(VirtualPad[] pads, Options opt, CancellationToken ct)
     {
+        var sessions = new ControllerSession?[pads.Length];
         bool announcedWaiting = false;
+
         while (!ct.IsCancellationRequested)
         {
-            using var src = FindController(opt, out string? problem);
-            if (src == null)
+            for (int i = 0; i < sessions.Length; i++)
+                if (sessions[i] is { Finished: true }) sessions[i] = null;
+
+            int free = Array.FindIndex(sessions, s => s == null);
+            if (free >= 0)
             {
-                Live.Connected = false;
-                Live.Status = problem ?? "Waiting for the 8BitDo controller (turn it on in Android mode)...";
-                if (!announcedWaiting)
+                var inUse = sessions.Where(s => s != null).Select(s => s!.DevicePath).ToHashSet();
+                var src = FindController(opt, inUse, out string? problem);
+                if (src != null)
                 {
-                    Console.WriteLine(problem ?? "Waiting for the 8BitDo controller... (turn it on in Android mode)");
-                    Console.WriteLine("  If HidHide is enabled, this .exe must be in HidHide's Applications list.");
-                    announcedWaiting = true;
+                    announcedWaiting = false;
+                    var session = new ControllerSession(src, pads[free], free + 1, opt);
+                    sessions[free] = session;
+                    session.Start(ct);
                 }
-                ct.WaitHandle.WaitOne(1000);
-                continue;
+                else if (sessions[0] == null && sessions[1] == null)
+                {
+                    Live.Status = problem ?? "Waiting for the 8BitDo controller (turn it on in Android mode)...";
+                    if (!announcedWaiting)
+                    {
+                        Console.WriteLine(problem ?? "Waiting for the 8BitDo controller... (turn it on in Android mode)");
+                        Console.WriteLine("  If HidHide is enabled, this .exe must be in HidHide's Applications list.");
+                        announcedWaiting = true;
+                    }
+                }
             }
 
-            announcedWaiting = false;
-            pad.Plug();
-            if (HidHideHelper.EnsureDeviceHidden(src.Device) is string hideMsg) Live.Notices.Enqueue(hideMsg);
-            Live.Connected = true;
-            Live.Status = $"Connected: {NameOf(src.Device).Trim()}";
-            if (Settings.Current.ConnectionNotifications) Live.Notices.Enqueue("8BitDo connected - Xbox controller ready.");
-            Console.WriteLine($"Connected: {NameOf(src.Device)} [{src.Device.VendorID:X4}:{src.Device.ProductID:X4}] using {src.Decoder.Description}");
-            if (opt.Monitor && src.Decoder is DescriptorDecoder dd)
-                Console.WriteLine("Controller reports these inputs:" + Environment.NewLine + dd.Summary);
+            Live.Connected = sessions[0] != null;
+            Live.Player2Connected = sessions[1] != null;
+            ct.WaitHandle.WaitOne(1000);
+        }
 
+        foreach (var s in sessions) s?.Join(2000);
+    }
+
+    /// <summary>One connected controller: reads it and drives its virtual Xbox controller.</summary>
+    sealed class ControllerSession
+    {
+        readonly Source _src;
+        readonly VirtualPad _pad;
+        readonly int _player;
+        readonly Options _opt;
+        Thread? _thread;
+        public volatile bool Finished;
+        public string DevicePath => _src.Device.DevicePath;
+
+        public ControllerSession(Source src, VirtualPad pad, int player, Options opt)
+        {
+            _src = src; _pad = pad; _player = player; _opt = opt;
+        }
+
+        public void Start(CancellationToken ct)
+        {
+            _thread = new Thread(() => RunSession(ct)) { IsBackground = true, Name = $"controller-{_player}" };
+            _thread.Start();
+        }
+
+        public void Join(int ms) => _thread?.Join(ms);
+
+        void RunSession(CancellationToken ct)
+        {
+            string name = NameOf(_src.Device).Trim();
             try
             {
-                Pump(src, pad, opt, ct);
+                _pad.Plug();
+                if (HidHideHelper.EnsureDeviceHidden(_src.Device) is string hideMsg) { Live.Notices.Enqueue(hideMsg); Log.Info(hideMsg); }
+                if (_player == 1)
+                {
+                    Live.Connected = true;
+                    Live.Status = $"Connected: {name}";
+                }
+                if (Settings.Current.ConnectionNotifications)
+                    Live.Notices.Enqueue(_player == 1 ? "8BitDo connected - Xbox controller ready." : "Second 8BitDo connected as player 2.");
+                Console.WriteLine($"Player {_player} connected: {name} [{_src.Device.VendorID:X4}:{_src.Device.ProductID:X4}] using {_src.Decoder.Description}");
+                Log.Info($"Player {_player} connected: {name} [{_src.Device.VendorID:X4}:{_src.Device.ProductID:X4}] via {_src.Decoder.Description}");
+                if (_opt.Monitor && _src.Decoder is DescriptorDecoder dd)
+                    Console.WriteLine("Controller reports these inputs:" + Environment.NewLine + dd.Summary);
+
+                Pump(ct);
             }
             catch (Exception e) when (e is IOException or ObjectDisposedException or UnauthorizedAccessException)
             {
-                // Controller went to sleep / disconnected.
+                // controller went to sleep / disconnected
             }
-
-            pad.Reset();
-            Live.Current = null;
-            Live.Connected = false;
-            if (!ct.IsCancellationRequested)
+            catch (Exception e)
             {
-                if (Settings.Current.HideVirtualPadWhenOff) pad.Unplug();
-                if (Settings.Current.ConnectionNotifications) Live.Notices.Enqueue("8BitDo disconnected - it will reconnect automatically.");
-                Console.WriteLine("\nController disconnected - will reconnect automatically.");
+                Log.Error($"Player {_player} session stopped unexpectedly", e);
+            }
+            finally
+            {
+                _src.Dispose();
+                _pad.Reset();
+                if (_player == 1) { Live.Current = null; Live.Connected = false; Live.Stats = ""; }
+                if (!ct.IsCancellationRequested)
+                {
+                    if (_player != 1 || Settings.Current.HideVirtualPadWhenOff) _pad.Unplug();
+                    if (Settings.Current.ConnectionNotifications)
+                        Live.Notices.Enqueue(_player == 1 ? "8BitDo disconnected - it will reconnect automatically." : "Player 2's 8BitDo disconnected.");
+                    Console.WriteLine($"\nPlayer {_player} disconnected - will reconnect automatically.");
+                    Log.Info($"Player {_player} disconnected");
+                }
+                Finished = true;
             }
         }
-    }
 
-    static void Pump(Source src, VirtualPad pad, Options opt, CancellationToken ct)
-    {
-        var state = new PadState();
-        var buf = new byte[Math.Max(src.Device.GetMaxInputReportLength(), 64)];
-        var lastPrint = DateTime.MinValue;
-        var turbo = new TurboEngine();
-        var clock = Stopwatch.StartNew();
-        bool haveState = false;
-        int turboWait = 0;           // >0 while a turbo button is held: re-send after this many ms
-        bool turboWasActive = false;
-
-        while (!ct.IsCancellationRequested)
+        /// <summary>
+        /// Processing chain for every update:
+        ///   decode -> layout, sticks, deadzones -> shortcuts (P1) -> remap -> macros (P1)
+        ///   -> turbo -> desktop mode (P1) -> virtual Xbox controller (+ keyboard keys for remaps)
+        /// While something time-based is running (turbo, a View tap, macro playback, desktop mouse
+        /// movement) the loop wakes up on time even if the controller sends nothing.
+        /// </summary>
+        void Pump(CancellationToken ct)
         {
-            // Normally wait up to 500 ms for the controller; while turbo is pulsing, wake up for each toggle.
-            src.Stream.ReadTimeout = turboWait > 0 ? turboWait : 500;
-            bool fresh;
-            int n = 0;
-            try { n = src.Stream.Read(buf, 0, buf.Length); fresh = true; }
-            catch (TimeoutException) { fresh = false; }
+            var src = _src;
+            var state = new PadState();
+            var buf = new byte[Math.Max(src.Device.GetMaxInputReportLength(), 64)];
+            var lastPrint = DateTime.MinValue;
+            var turbo = new TurboEngine();
+            var shortcuts = new ShortcutEngine();
+            var desktop = new DesktopMode();
+            var keys = new KeyRelay();
+            var stats = new LinkStats();
+            var clock = Stopwatch.StartNew();
+            var fired = new List<ShortcutAction>();
+            var keysDown = new HashSet<Keys>();
+            bool haveState = false, wasTimed = false;
+            int wake = 0;
+            long lastStats = 0;
+            bool p1 = _player == 1;
 
-            if (fresh)
+            try
             {
-                if (n <= 0 || !src.Decoder.Decode(buf, n, state)) continue;
-                haveState = true;
+                while (!ct.IsCancellationRequested)
+                {
+                    src.Stream.ReadTimeout = wake > 0 ? wake : 500;
+                    bool fresh;
+                    int n = 0;
+                    try { n = src.Stream.Read(buf, 0, buf.Length); fresh = true; }
+                    catch (TimeoutException) { fresh = false; }
+
+                    if (fresh)
+                    {
+                        if (n <= 0 || !src.Decoder.Decode(buf, n, state)) continue;
+                        haveState = true;
+                        stats.OnReport(Stopwatch.GetTimestamp());
+                    }
+                    else if (!haveState || (wake == 0 && !wasTimed)) continue; // nothing changed, nothing timed
+
+                    long now = clock.ElapsedMilliseconds;
+                    var profile = ProfileResolver.Active;
+                    int w, nextWake = 0;
+                    void Wake(int ms) { if (ms > 0) nextWake = nextWake == 0 ? ms : Math.Min(nextWake, ms); }
+
+                    var x = XboxState.From(state, profile, _opt.Nintendo);
+
+                    if (p1)
+                    {
+                        fired.Clear();
+                        x = shortcuts.Process(x, now, fired, out w); Wake(w);
+                        foreach (var a in fired) ShortcutRunner.Run(a);
+                    }
+
+                    keysDown.Clear();
+                    x = Remapper.Apply(x, profile, keysDown);
+
+                    if (p1) { x = MacroEngine.Instance.Process(x, now, out w); Wake(w); }
+
+                    if (!Live.TurboPaused) { x = turbo.Apply(x, profile, now, out w); Wake(w); }
+
+                    var shown = x;
+                    if (p1 && DesktopMode.Active) keysDown.Clear();      // no keyboard remaps while driving the desktop
+                    if (p1) { x = desktop.Process(x, now, out w); Wake(w); }
+
+                    keys.Update(keysDown);
+                    if (p1)
+                    {
+                        Live.Current = shown;
+                        if (now - lastStats > 500) { Live.Stats = stats.Describe(); lastStats = now; }
+                    }
+                    _pad.Send(x);
+
+                    wake = nextWake;
+                    wasTimed = wake > 0;
+
+                    if (fresh && _opt.Monitor && p1 && (DateTime.UtcNow - lastPrint).TotalMilliseconds > 50)
+                    {
+                        lastPrint = DateTime.UtcNow;
+                        PrintMonitor(state, buf, n);
+                    }
+                }
             }
-            else if (!haveState || (turboWait == 0 && !turboWasActive)) continue; // nothing changed, nothing to pulse
-
-            var profile = ProfileResolver.Active;
-            var raw = XboxState.From(state, profile, opt.Nintendo);
-            var xbox = turbo.Apply(raw, profile, clock.ElapsedMilliseconds, out turboWait);
-            turboWasActive = turboWait > 0;
-            Live.Current = xbox;
-            pad.Send(xbox);
-            if (!fresh) continue;
-
-            if (opt.Monitor && (DateTime.UtcNow - lastPrint).TotalMilliseconds > 50)
+            finally
             {
-                lastPrint = DateTime.UtcNow;
-                PrintMonitor(state, buf, n);
+                keys.ReleaseAll();
+                if (p1) desktop.Process(new XboxState(), clock.ElapsedMilliseconds, out _); // release held mouse buttons if active
             }
         }
     }
@@ -646,7 +826,7 @@ static class Program
         pad.SetSliderValue(Xbox360Slider.RightTrigger, x.RT);
     }
 
-    static Source? FindController(Options opt, out string? problem)
+    static Source? FindController(Options opt, HashSet<string> inUse, out string? problem)
     {
         problem = null;
         IEnumerable<HidDevice> devices;
@@ -657,6 +837,7 @@ static class Program
 
         foreach (var dev in devices)
         {
+            if (inUse.Contains(dev.DevicePath)) continue;   // already driving this one
             IDecoder? decoder = DescriptorDecoder.TryCreate(dev);
             if (decoder == null && dev.ProductID == 0x2101) decoder = new FixedLayoutDecoder();
             if (decoder == null) continue; // not a gamepad interface (e.g. keyboard mode collection)

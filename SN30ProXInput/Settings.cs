@@ -33,6 +33,22 @@ sealed class ControlProfile
 
     public static readonly string[] TurboButtons = { "A", "B", "X", "Y", "LB", "RB", "LT", "RT" };
 
+    /// <summary>
+    /// Button remapping: source button -> target. Target is another button name (see <see cref="Buttons.All"/>),
+    /// "None" (disabled) or "Key:&lt;key&gt;" (a keyboard key, e.g. "Key:Space").
+    /// </summary>
+    public Dictionary<string, string> Remap { get; set; } = new();
+
+    /// <summary>Response shaping for each stick (applied after the deadzone).</summary>
+    public StickShape LeftStick { get; set; } = new();
+    public StickShape RightStick { get; set; } = new();
+
+    /// <summary>Swap the left and right sticks.</summary>
+    public bool SwapSticks { get; set; }
+
+    /// <summary>The D-pad moves the left stick instead (for games without D-pad support).</summary>
+    public bool DpadToLeftStick { get; set; }
+
     [JsonIgnore] public bool IsDefault => Exe == null;
 
     public bool Matches(string processName, string title) =>
@@ -41,9 +57,88 @@ sealed class ControlProfile
         && (string.IsNullOrWhiteSpace(TitleContains) || title.Contains(TitleContains, StringComparison.OrdinalIgnoreCase));
 }
 
+/// <summary>How a stick responds after its deadzone.</summary>
+sealed class StickShape
+{
+    /// <summary>Response curve exponent: 1 = linear, &gt;1 = finer control near the centre, &lt;1 = faster start.</summary>
+    public double Curve { get; set; } = 1.0;
+
+    /// <summary>Percent: 100 = normal; above 100 reaches full output before the stick is fully pushed.</summary>
+    public int Sensitivity { get; set; } = 100;
+
+    /// <summary>Percent: the smallest movement jumps straight past the game's own deadzone.</summary>
+    public int AntiDeadzone { get; set; }
+
+    public bool InvertY { get; set; }
+
+    [JsonIgnore] public bool IsDefault => Curve == 1.0 && Sensitivity == 100 && AntiDeadzone == 0 && !InvertY;
+
+    public static readonly (string Label, double Value)[] Curves =
+    {
+        ("Linear", 1.0), ("Smooth centre", 1.5), ("Precise centre", 2.0), ("Fast start", 0.7),
+    };
+}
+
+/// <summary>A recorded macro: button/stick frames with their times.</summary>
+sealed class Macro
+{
+    public string Name { get; set; } = "";
+    /// <summary>Frames as "ms,buttons,lx,ly,rx,ry,lt,rt" (see <see cref="MacroEngine"/>).</summary>
+    public List<string> Frames { get; set; } = new();
+}
+
 /// <summary>User settings, changed from the tray menu / Settings window and saved to %APPDATA%\SN30ProXInput\settings.json.</summary>
 sealed class Settings
 {
+    // ---- shortcuts ----
+
+    /// <summary>Hold this button and press another to trigger a shortcut: "Back" (View), "Start" (Menu) or "None".</summary>
+    public string ShortcutModifier { get; set; } = "Back";
+
+    /// <summary>Shortcut action name (see <see cref="ShortcutAction"/>) -> button pressed together with the modifier.</summary>
+    public Dictionary<string, string> Shortcuts { get; set; } = new(DefaultShortcuts);
+
+    public static readonly Dictionary<string, string> DefaultShortcuts = new()
+    {
+        [nameof(ShortcutAction.Screenshot)] = "RB",
+        [nameof(ShortcutAction.RecordClip)] = "LB",
+        [nameof(ShortcutAction.VolumeUp)] = "Up",
+        [nameof(ShortcutAction.VolumeDown)] = "Down",
+        [nameof(ShortcutAction.Mute)] = "Right",
+        [nameof(ShortcutAction.ToggleDesktopMode)] = "Y",
+        [nameof(ShortcutAction.ToggleTurbo)] = "X",
+        [nameof(ShortcutAction.ToggleViewer)] = "A",
+        [nameof(ShortcutAction.RecordMacro)] = "Start",
+        [nameof(ShortcutAction.PlayMacro1)] = "B",
+        [nameof(ShortcutAction.PlayMacro2)] = "LS",
+        [nameof(ShortcutAction.PlayMacro3)] = "RS",
+    };
+
+    // ---- macros ----
+
+    /// <summary>Three macro slots.</summary>
+    public List<Macro> Macros { get; set; } = new() { new(), new(), new() };
+
+    /// <summary>Slot (1-3) that "Record macro" records into.</summary>
+    public int MacroRecordSlot { get; set; } = 1;
+
+    // ---- desktop mode ----
+
+    /// <summary>Mouse speed at full stick, in pixels per second.</summary>
+    public int DesktopMouseSpeed { get; set; } = 1400;
+
+    /// <summary>Scroll speed at full stick, in wheel notches per second.</summary>
+    public int DesktopScrollSpeed { get; set; } = 12;
+
+    // ---- streaming overlay ----
+
+    /// <summary>Overlay background: "Dark", "Green" (chroma key) or "Magenta" (chroma key).</summary>
+    public string OverlayBackground { get; set; } = "Green";
+    public int OverlayWidth { get; set; } = 420;
+    public bool OverlayOnTop { get; set; } = true;
+    public int OverlayX { get; set; } = -1;
+    public int OverlayY { get; set; } = -1;
+
     /// <summary>Controller tuning used when no game profile matches.</summary>
     public ControlProfile? Default { get; set; }
 
@@ -126,6 +221,12 @@ sealed class Settings
         s.Default.Name = "Default";
         s.Default.Exe = null;
         s.Default.TitleContains = null;
+
+        // fill in anything missing from older settings files
+        while (s.Macros.Count < 3) s.Macros.Add(new Macro());
+        foreach (var (action, button) in DefaultShortcuts)
+            s.Shortcuts.TryAdd(action, button);
+        s.MacroRecordSlot = Math.Clamp(s.MacroRecordSlot, 1, 3);
         return s;
     }
 
@@ -180,16 +281,38 @@ sealed class Settings
 static class Shaping
 {
     /// <summary>Radial deadzone with rescaling, so the stick still reaches full deflection.</summary>
-    public static (short x, short y) Stick(short x, short y, int deadzonePercent)
+    public static (short x, short y) Stick(short x, short y, int deadzonePercent) => Stick(x, y, deadzonePercent, null);
+
+    /// <summary>
+    /// Full stick chain: radial deadzone (rescaled) -> response curve -> sensitivity -> anti-deadzone -> invert Y.
+    /// Works on the stick's distance from centre, so the direction is never distorted.
+    /// </summary>
+    public static (short x, short y) Stick(short x, short y, int deadzonePercent, StickShape? shape)
     {
-        if (deadzonePercent <= 0) return (x, y);
+        bool plain = shape == null || shape.IsDefault;
+        if (deadzonePercent <= 0 && plain) return (x, y);
+
         double fx = x / 32767.0, fy = y / 32767.0;
         double mag = Math.Sqrt(fx * fx + fy * fy);
-        double dz = deadzonePercent / 100.0;
-        if (mag <= dz) return (0, 0);
-        double scaled = Math.Min(1.0, (mag - dz) / (1 - dz));
-        double k = scaled / mag;
-        return (Clamp(fx * k), Clamp(fy * k));
+        if (mag < 1e-6) return (0, 0);
+
+        double m = Math.Min(1.0, mag);
+        double dz = Math.Max(0, deadzonePercent) / 100.0;
+        if (m <= dz) return (0, 0);
+        if (dz > 0) m = (m - dz) / (1 - dz);
+
+        if (shape != null)
+        {
+            if (shape.Curve > 0 && shape.Curve != 1.0) m = Math.Pow(m, shape.Curve);
+            m = Math.Min(1.0, m * Math.Max(10, shape.Sensitivity) / 100.0);
+            double anti = Math.Clamp(shape.AntiDeadzone, 0, 90) / 100.0;
+            if (anti > 0 && m > 0) m = anti + m * (1 - anti);
+        }
+
+        double k = m / mag;
+        double ox = fx * k, oy = fy * k;
+        if (shape?.InvertY == true) oy = -oy;
+        return (Clamp(ox), Clamp(oy));
     }
 
     public static byte Trigger(byte v, int deadzonePercent)

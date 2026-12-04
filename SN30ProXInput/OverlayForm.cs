@@ -48,7 +48,15 @@ sealed class OverlayForm : Form
         };
 
         ContextMenuStrip = BuildMenu();
-        _timer.Tick += (_, _) => Invalidate();
+        // redraw only when the controller state changed
+        object? lastDrawn = null; bool lastConnected = false;
+        _timer.Tick += (_, _) =>
+        {
+            var cur = Live.Current;
+            if (ReferenceEquals(cur, lastDrawn) && lastConnected == Live.Connected) return;
+            lastDrawn = cur; lastConnected = Live.Connected;
+            Invalidate();
+        };
         _timer.Start();
         FormClosed += (_, _) => _timer.Stop();
     }

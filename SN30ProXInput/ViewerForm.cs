@@ -85,6 +85,8 @@ sealed class ViewerForm : Form
     static readonly Color StatusYellow = Color.FromArgb(240, 195, 50);
 
     readonly System.Windows.Forms.Timer _timer = new() { Interval = 16 };
+    object? _lastDrawn;
+    string _lastKey = "";
     readonly Font _small = new("Segoe UI", 8.5f);
     readonly Font _status = new("Segoe UI Semibold", 11f);
     readonly Font _mono = new("Consolas", 9.5f);
@@ -108,7 +110,19 @@ sealed class ViewerForm : Form
         float s = DeviceDpi / 96f;
         ClientSize = new Size((int)(W * s), (int)(H * s));
 
-        _timer.Tick += (_, _) => { if (Visible && WindowState != FormWindowState.Minimized) Invalidate(); };
+        // Redraw only when something on screen changed (each controller update creates a new state object).
+        _timer.Tick += (_, _) =>
+        {
+            if (!Visible || WindowState == FormWindowState.Minimized) return;
+            var cur = Live.Current;
+            string key = $"{Live.Status}|{Live.Connected}|{Live.VirtualPad}|{Live.VigemAvailable}|{Live.Stats}|{Live.Player2Connected}|" +
+                         $"{Live.TurboPaused}|{DesktopMode.Active}|{MacroEngine.Recording}|{MacroEngine.Playing}|" +
+                         $"{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(ProfileResolver.Active)}";
+            if (ReferenceEquals(cur, _lastDrawn) && key == _lastKey) return;
+            _lastDrawn = cur;
+            _lastKey = key;
+            Invalidate();
+        };
         _timer.Start();
 
         // Closing the window only hides it; the controller keeps working in the background.
@@ -199,7 +213,7 @@ sealed class ViewerForm : Form
     /// <summary>Draws the controller in render coordinates (also used by the verification overlay).</summary>
     internal static void RenderController(Graphics g, XboxState x)
     {
-        using var outline = Outline();
+        var outline = CachedOutline;
         DrawShoulders(g, outline, x);
         DrawBody(g, outline);
         DrawDPad(g, x);
@@ -298,14 +312,23 @@ sealed class ViewerForm : Form
         Centered(g, turbo.Contains("LB") ? "LB\nTURBO" : "LB", _shoulder, x.LB ? Glow : TextDim, M(572), turbo.Contains("LB") ? 268 : 262);
     }
 
+    // The controller's shapes never change, so they're built once and reused (drawing happens on the UI thread only).
+    static GraphicsPath? _outlineCache;
+    static GraphicsPath CachedOutline => _outlineCache ??= Outline();
+    static readonly Dictionary<(float, RectangleF), Region> BandCache = new();
+
     static void ShoulderBand(Graphics g, GraphicsPath outline, float outset, RectangleF clip, byte value, bool analog)
     {
-        using var band = (GraphicsPath)outline.Clone();
-        using (var pen = new Pen(Color.Black, outset * 2) { LineJoin = LineJoin.Round })
-            band.Widen(pen);
-        using var region = new Region(band);
-        region.Intersect(clip);
-        using (var bodyRegion = new Region(outline)) region.Exclude(bodyRegion);
+        if (!BandCache.TryGetValue((outset, clip), out var region))
+        {
+            using var band = (GraphicsPath)outline.Clone();
+            using (var pen = new Pen(Color.Black, outset * 2) { LineJoin = LineJoin.Round })
+                band.Widen(pen);
+            region = new Region(band);
+            region.Intersect(clip);
+            using (var bodyRegion = new Region(outline)) region.Exclude(bodyRegion);
+            BandCache[(outset, clip)] = region;
+        }
 
         using (var b = new SolidBrush(analog ? PartDark : Color.FromArgb(52, 53, 58)))
             g.FillRegion(b, region);

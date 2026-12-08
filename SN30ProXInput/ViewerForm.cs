@@ -161,7 +161,8 @@ sealed class ViewerForm : Form
         using (var dot = new SolidBrush(Live.Connected ? StatusGreen : StatusYellow))
             g.FillEllipse(dot, 20, 17, 12, 12);
         Label(g, Live.Status, _status, TextMain, 40, 12);
-        string virt = !Live.VigemAvailable ? "Virtual Xbox 360 controller: OFF (ViGEmBus not installed - view only)"
+        string virt = Live.DriverProblem != null ? "Virtual Xbox 360 controller: OFF - ViGEmBus stopped working (tray menu > Install / check drivers)"
+                    : !Live.VigemAvailable ? "Virtual Xbox 360 controller: OFF (ViGEmBus not installed - view only)"
                     : Live.VirtualPad ? "Virtual Xbox 360 controller: ACTIVE"
                     : "Virtual Xbox 360 controller: unplugged until the 8BitDo turns on";
         Label(g, virt, _small, Live.VirtualPad ? StatusGreen : StatusYellow, 40, 34);

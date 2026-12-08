@@ -1,0 +1,7 @@
+<Project>
+  <!-- Keep build output (bin/obj) out of the source folder (which may be synced by OneDrive). -->
+  <PropertyGroup>
+    <BaseOutputPath>$(LOCALAPPDATA)\SN30ProXInput-build\$(MSBuildProjectName)\bin\</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(LOCALAPPDATA)\SN30ProXInput-build\$(MSBuildProjectName)\obj\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>

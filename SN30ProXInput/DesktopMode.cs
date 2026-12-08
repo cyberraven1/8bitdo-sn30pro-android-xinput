@@ -13,11 +13,32 @@ namespace SN30ProXInput;
 /// </summary>
 sealed class DesktopMode
 {
-    static volatile bool _active;
-    public static bool Active
+    // Manual choice (shortcut / tray menu) and what automatic mode would pick.
+    static volatile bool _manualSet, _manual, _auto;
+
+    /// <summary>Desktop mode is on: by manual choice, or automatically when no game is in front.</summary>
+    public static bool Active => _manualSet ? _manual : Settings.Current.AutoDesktopMode && _auto;
+
+    /// <summary>Manual on/off (View+Y or the tray menu).</summary>
+    public static void Toggle() => Set(!Active);
+
+    public static void Set(bool on)
     {
-        get => _active;
-        set { _active = value; Log.Info($"Desktop mode {(value ? "on" : "off")}"); }
+        _manual = on;
+        _manualSet = true;
+        Log.Info($"Desktop mode {(on ? "on" : "off")} (manual)");
+    }
+
+    /// <summary>
+    /// Called by the profile resolver. With automatic desktop mode on, a manual choice only lasts
+    /// until a different program comes to the front.
+    /// </summary>
+    public static void SetContext(bool desktop, bool programChanged)
+    {
+        if (programChanged && Settings.Current.AutoDesktopMode) _manualSet = false;
+        if (_auto != desktop && Settings.Current.AutoDesktopMode && !_manualSet)
+            Log.Info($"Desktop mode {(desktop ? "on" : "off")} (automatic)");
+        _auto = desktop;
     }
 
     readonly HashSet<string> _held = new();

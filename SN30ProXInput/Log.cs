@@ -6,7 +6,8 @@ namespace SN30ProXInput;
 /// </summary>
 static class Log
 {
-    public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SN30ProXInput");
+    public static readonly string Dir = Environment.GetEnvironmentVariable("SN30PROXINPUT_DATA_DIR")
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SN30ProXInput");
     public static readonly string FilePath = Path.Combine(Dir, "log.txt");
     static readonly object Gate = new();
 

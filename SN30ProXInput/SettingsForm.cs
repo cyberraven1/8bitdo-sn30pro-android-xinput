@@ -92,10 +92,14 @@ sealed class SettingsForm : Form
     {
         var page = new TabPage("Game profiles");
         page.Controls.Add(new Label { Text = "Profiles", Location = new Point(8, 8), AutoSize = true, Font = new Font(Font, FontStyle.Bold) });
-        _list.SetBounds(8, 30, 200, 400);
-        _add.SetBounds(8, 438, 96, 30);
-        _remove.SetBounds(112, 438, 96, 30);
-        page.Controls.AddRange(new Control[] { _list, _add, _remove });
+        _list.SetBounds(8, 30, 200, 366);
+        _add.SetBounds(8, 404, 96, 30);
+        _remove.SetBounds(112, 404, 96, 30);
+        var import = new Button { Text = "Import...", Bounds = new Rectangle(8, 438, 96, 30) };
+        var export = new Button { Text = "Export...", Bounds = new Rectangle(112, 438, 96, 30) };
+        import.Click += (_, _) => ImportProfile();
+        export.Click += (_, _) => ExportProfile();
+        page.Controls.AddRange(new Control[] { _list, _add, _remove, import, export });
 
         var inner = new TabControl { Bounds = new Rectangle(218, 8, 512, 462) };
         inner.TabPages.Add(BuildGeneralPage());
@@ -137,6 +141,11 @@ sealed class SettingsForm : Form
         }
         turboBox.Controls.Add(new Label { Text = "Speed (presses per second):", Location = new Point(12, 62), AutoSize = true });
         _rate.Location = new Point(190, 59); turboBox.Controls.Add(_rate);
+
+        var calibrate = new Button { Text = "Calibrate sticks...", Bounds = new Rectangle(8, y + 106, 150, 30) };
+        calibrate.Click += (_, _) => Calibrate();
+        p.Controls.Add(calibrate);
+        p.Controls.Add(new Label { Text = "Measures drift and reach, then sets the deadzones and sensitivity.", Location = new Point(166, y + 113), AutoSize = true, ForeColor = SystemColors.GrayText });
 
         _browse.Click += (_, _) => BrowseExe();
         _name.TextChanged += (_, _) => Edit(q => q.Name = _name.Text.Trim(), refreshList: true);
@@ -364,6 +373,62 @@ sealed class SettingsForm : Form
         if (dlg.ShowDialog(this) == DialogResult.OK) _exe.Text = Path.GetFileNameWithoutExtension(dlg.FileName);
     }
 
+    void Calibrate()
+    {
+        if (_list.SelectedIndex < 0) return;
+        using var dlg = new CalibrationForm(Icon!, Get(Settings.Current, GameIndex).Name);
+        if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Result is not CalibrationResult r) return;
+        Edit(q =>
+        {
+            q.LeftStickDeadzone = r.LeftDeadzone;
+            q.RightStickDeadzone = r.RightDeadzone;
+            q.TriggerDeadzone = r.TriggerDeadzone;
+            q.LeftStick.Sensitivity = r.LeftSensitivity;
+            q.RightStick.Sensitivity = r.RightSensitivity;
+        });
+        LoadSelected();
+    }
+
+    static readonly System.Text.Json.JsonSerializerOptions ProfileJson = new() { WriteIndented = true };
+
+    void ExportProfile()
+    {
+        if (_list.SelectedIndex < 0) return;
+        var p = Get(Settings.Current, GameIndex);
+        using var dlg = new SaveFileDialog
+        {
+            Filter = "SN30ProXInput profile (*.json)|*.json",
+            FileName = string.Concat(p.Name.Split(Path.GetInvalidFileNameChars())) + ".json",
+            Title = "Export profile",
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        try { File.WriteAllText(dlg.FileName, System.Text.Json.JsonSerializer.Serialize(p, ProfileJson)); }
+        catch (Exception e) { MessageBox.Show(this, "Couldn't save the profile: " + e.Message, "Export profile"); }
+    }
+
+    void ImportProfile()
+    {
+        using var dlg = new OpenFileDialog { Filter = "SN30ProXInput profile (*.json)|*.json", Title = "Import profile" };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        ControlProfile? p;
+        try { p = ProfileIO.Parse(File.ReadAllText(dlg.FileName)); }
+        catch (Exception e) { MessageBox.Show(this, "That file isn't a valid profile: " + e.Message, "Import profile"); return; }
+
+        if (p.IsDefault)
+        {
+            // exported from a Default profile: its settings replace this PC's Default
+            if (MessageBox.Show(this, "This file is a Default profile. Replace your Default profile's settings with it?", "Import profile",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            Settings.Update(s => { p.Name = "Default"; s.Default = p; });
+            RefreshList(0);
+        }
+        else
+        {
+            Settings.Update(s => s.Games.Add(p));
+            RefreshList(Settings.Current.Games.Count);
+        }
+    }
+
     static bool IsBrowser(string process) =>
         process.ToLowerInvariant() is "msedge" or "chrome" or "firefox" or "brave" or "opera" or "vivaldi";
 
@@ -515,6 +580,13 @@ sealed class SettingsForm : Form
         p.Controls.Add(new Label { Text = "Scroll speed (notches per second at full tilt):", Location = new Point(10, 108), AutoSize = true });
         _scrollSpeed.Location = new Point(310, 105); _scrollSpeed.Value = Math.Clamp(Settings.Current.DesktopScrollSpeed, 2, 40);
         p.Controls.Add(_scrollSpeed);
+        var auto = new CheckBox
+        {
+            Text = "Automatic: on whenever no game is in front (no game profile matches and the window isn't fullscreen)",
+            Location = new Point(10, 136), AutoSize = true, Checked = Settings.Current.AutoDesktopMode,
+        };
+        auto.CheckedChanged += (_, _) => Settings.Update(s => s.AutoDesktopMode = auto.Checked);
+        p.Controls.Add(auto);
         _mouseSpeed.ValueChanged += (_, _) => Settings.Update(s => s.DesktopMouseSpeed = (int)_mouseSpeed.Value);
         _scrollSpeed.ValueChanged += (_, _) => Settings.Update(s => s.DesktopScrollSpeed = (int)_scrollSpeed.Value);
 
@@ -534,7 +606,7 @@ sealed class SettingsForm : Form
                 "Menu            Start menu\n" +
                 "L3              middle click\n" +
                 "R3              on-screen keyboard",
-            Location = new Point(10, 148), AutoSize = true, Font = new Font("Consolas", 9.5f),
+            Location = new Point(10, 172), AutoSize = true, Font = new Font("Consolas", 9.5f),
         };
         p.Controls.Add(layout);
         return p;

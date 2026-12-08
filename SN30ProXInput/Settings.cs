@@ -130,6 +130,15 @@ sealed class Settings
     /// <summary>Scroll speed at full stick, in wheel notches per second.</summary>
     public int DesktopScrollSpeed { get; set; } = 12;
 
+    /// <summary>Turn desktop mode on automatically whenever no game is in front (no game profile matches and the window isn't fullscreen).</summary>
+    public bool AutoDesktopMode { get; set; }
+
+    // ---- updates ----
+
+    /// <summary>Check GitHub once a day for a newer release (only reads the public release info).</summary>
+    public bool CheckForUpdates { get; set; } = true;
+    public DateTime LastUpdateCheckUtc { get; set; }
+
     // ---- streaming overlay ----
 
     /// <summary>Overlay background: "Dark", "Green" (chroma key) or "Magenta" (chroma key).</summary>
@@ -175,7 +184,9 @@ sealed class Settings
 
     // ---------------- storage ----------------
 
-    static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SN30ProXInput");
+    // SN30PROXINPUT_DATA_DIR redirects settings and the log (used by the automated tests).
+    static readonly string Dir = Environment.GetEnvironmentVariable("SN30PROXINPUT_DATA_DIR")
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SN30ProXInput");
     static readonly string FilePath = Path.Combine(Dir, "settings.json");
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
@@ -327,4 +338,50 @@ static class Shaping
     }
 
     static short Clamp(double v) => (short)Math.Clamp(Math.Round(v * 32767), short.MinValue, short.MaxValue);
+}
+
+/// <summary>Reads a profile exported by the Settings window, checking and tidying everything in it.</summary>
+static class ProfileIO
+{
+    public static ControlProfile Parse(string json)
+    {
+        using (var doc = JsonDocument.Parse(json))
+        {
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("Name", out _))
+                throw new FormatException("not an SN30ProXInput profile");
+        }
+        var p = JsonSerializer.Deserialize<ControlProfile>(json) ?? throw new FormatException("empty file");
+
+        p.Name = string.IsNullOrWhiteSpace(p.Name) ? "Imported profile" : p.Name.Trim();
+        if (p.Name.Length > 60) p.Name = p.Name[..60];
+        if (p.Exe != null) p.Exe = p.Exe.Trim();
+        if (string.IsNullOrWhiteSpace(p.TitleContains)) p.TitleContains = null;
+
+        p.LeftStickDeadzone = Math.Clamp(p.LeftStickDeadzone, 0, 40);
+        p.RightStickDeadzone = Math.Clamp(p.RightStickDeadzone, 0, 40);
+        p.TriggerDeadzone = Math.Clamp(p.TriggerDeadzone, 0, 40);
+        p.TurboRate = Math.Clamp(p.TurboRate, 2, 30);
+        p.Turbo = (p.Turbo ?? new()).Where(b => ControlProfile.TurboButtons.Contains(b)).Distinct().ToList();
+
+        p.LeftStick = Tidy(p.LeftStick);
+        p.RightStick = Tidy(p.RightStick);
+
+        p.Remap = (p.Remap ?? new())
+            .Where(kv => Buttons.All.Contains(kv.Key) && ValidTarget(kv.Value))
+            .ToDictionary(kv => kv.Key, kv => kv.Value);
+        return p;
+
+        static StickShape Tidy(StickShape? s)
+        {
+            s ??= new StickShape();
+            if (double.IsNaN(s.Curve) || s.Curve < 0.3 || s.Curve > 4) s.Curve = 1.0;
+            s.Sensitivity = Math.Clamp(s.Sensitivity, 50, 200);
+            s.AntiDeadzone = Math.Clamp(s.AntiDeadzone, 0, 50);
+            return s;
+        }
+
+        static bool ValidTarget(string t) =>
+            t == "None" || Buttons.All.Contains(t) ||
+            (t.StartsWith("Key:", StringComparison.Ordinal) && Enum.TryParse<Keys>(t[4..], out var k) && Remapper.KeyTargets.Contains(k));
+    }
 }

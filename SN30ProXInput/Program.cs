@@ -110,12 +110,16 @@ static class Live
     public static volatile bool Connected;
     /// <summary>The virtual Xbox controller is currently plugged in.</summary>
     public static volatile bool VirtualPad;
+    /// <summary>The driver is installed but not working: what to tell the user (null = fine or just not installed).</summary>
+    public static volatile string? DriverProblem;
     /// <summary>ViGEmBus is installed, so a virtual controller can be created.</summary>
     public static volatile bool VigemAvailable;
     /// <summary>Messages for the tray to show as notifications.</summary>
     public static readonly System.Collections.Concurrent.ConcurrentQueue<string> Notices = new();
     /// <summary>Requests for the UI thread (e.g. a shortcut toggling the viewer).</summary>
     public static readonly System.Collections.Concurrent.ConcurrentQueue<UiRequest> Requests = new();
+    /// <summary>Player 1's unshaped stick/trigger readings (for calibration).</summary>
+    public static volatile RawSticks? Raw;
     /// <summary>Turbo paused with the shortcut.</summary>
     public static volatile bool TurboPaused;
     /// <summary>Second controller (player 2) connected.</summary>
@@ -408,65 +412,6 @@ sealed class Options
         """);
 }
 
-/// <summary>The virtual Xbox 360 controller, which can be plugged in / unplugged at runtime.</summary>
-sealed class VirtualPad
-{
-    readonly ViGEmClient? _client;
-    readonly object _lock = new();
-    IXbox360Controller? _pad;
-    public int Player { get; }
-
-    public VirtualPad(ViGEmClient? client, int player = 1) { _client = client; Player = player; }
-
-    public void Plug()
-    {
-        lock (_lock)
-        {
-            if (_client == null || _pad != null) return;
-            var p = _client.CreateXbox360Controller();
-            p.AutoSubmitReport = false;
-            p.Connect();
-            _pad = p;
-            if (Player == 1) Live.VirtualPad = true;
-            Console.WriteLine($"Virtual Xbox 360 controller {Player} plugged in.");
-            Log.Info($"Virtual Xbox controller {Player} plugged in");
-        }
-    }
-
-    public void Unplug()
-    {
-        lock (_lock)
-        {
-            if (_pad == null) return;
-            try { _pad.Disconnect(); } catch { }
-            _pad = null;
-            if (Player == 1) Live.VirtualPad = false;
-            Console.WriteLine($"Virtual Xbox 360 controller {Player} unplugged.");
-            Log.Info($"Virtual Xbox controller {Player} unplugged");
-        }
-    }
-
-    public void Send(XboxState x)
-    {
-        lock (_lock)
-        {
-            if (_pad == null) return;
-            Program.Apply(x, _pad);
-            _pad.SubmitReport(); // one report per controller update
-        }
-    }
-
-    public void Reset()
-    {
-        lock (_lock)
-        {
-            if (_pad == null) return;
-            _pad.ResetReport();
-            _pad.SubmitReport();
-        }
-    }
-}
-
 sealed class Source : IDisposable
 {
     public required HidDevice Device;
@@ -550,16 +495,14 @@ static class Program
         if (HidHideHelper.EnsureAppAllowed() is string fixedMsg) { Live.Notices.Enqueue(fixedMsg); Console.WriteLine(fixedMsg); }
         Settings.RepairStartupShortcut();
 
-        ViGEmClient? client = null;
-        try
+        IPadBackend? backend = PadBackends.Create(out string? backendError);
+        Live.VigemAvailable = backend != null;
+        if (backend == null)
         {
-            client = new ViGEmClient();
-            Live.VigemAvailable = true;
-        }
-        catch (VigemBusNotFoundException)
-        {
-            Console.WriteLine("ERROR: ViGEmBus driver is not installed.");
-            Console.WriteLine("Install it from https://github.com/nefarius/ViGEmBus/releases and run this again.");
+            // installed but not loading (e.g. blocked after a Windows update) vs. simply not installed
+            Live.DriverProblem = DriverSetup.DescribeBackendProblem(backendError);
+            Console.WriteLine("ERROR: " + (Live.DriverProblem ?? "the ViGEmBus driver is not installed."));
+            Log.Error($"Virtual controller driver unavailable: {backendError}");
             if (!gui && !opt.Monitor)
             {
                 Pause();
@@ -569,19 +512,21 @@ static class Program
         }
 
         // First run on a new PC: offer to install the drivers (once - the tray menu can do it later).
-        if (gui && DriverSetup.Missing().Count > 0 && !Settings.Current.DriverPromptDeclined)
+        if (gui && (DriverSetup.Missing().Count > 0 || Live.DriverProblem != null) && !Settings.Current.DriverPromptDeclined)
         {
             if (DriverSetup.OfferInstall(null, firstRun: true))
             {
-                client?.Dispose();
+                backend?.Dispose();
                 DriverSetup.RestartApp(opt.StartInTray);
                 return 0;
             }
-            if (DriverSetup.Missing().Count > 0) Settings.Update(s => s.DriverPromptDeclined = true);
+            if (DriverSetup.Missing().Count > 0 || Live.DriverProblem != null) Settings.Update(s => s.DriverPromptDeclined = true);
         }
 
-        Log.Info($"SN30ProXInput started from {Environment.ProcessPath} (ViGEmBus {(client != null ? "ok" : "missing")})");
-        var pads = new[] { new VirtualPad(client, 1), new VirtualPad(client, 2) };
+        if (gui) UpdateCheck.Start(cts.Token);
+        if (Live.DriverProblem != null) Live.Notices.Enqueue(Live.DriverProblem + " Right-click the tray icon > Install / check drivers.");
+        Log.Info($"SN30ProXInput {AppVersion} started from {Environment.ProcessPath} (virtual controller driver: {(backend != null ? backend.Name + " ok" : "unavailable")})");
+        var pads = new[] { new VirtualPad(backend, 1), new VirtualPad(backend, 2) };
         var pad = pads[0];
         try
         {
@@ -617,7 +562,7 @@ static class Program
         finally
         {
             foreach (var p in pads) p.Unplug();
-            client?.Dispose();
+            backend?.Dispose();
             Log.Info("SN30ProXInput stopped");
         }
 
@@ -730,7 +675,7 @@ static class Program
             {
                 _src.Dispose();
                 _pad.Reset();
-                if (_player == 1) { Live.Current = null; Live.Connected = false; Live.Stats = ""; }
+                if (_player == 1) { Live.Current = null; Live.Raw = null; Live.Connected = false; Live.Stats = ""; }
                 if (!ct.IsCancellationRequested)
                 {
                     if (_player != 1 || Settings.Current.HideVirtualPadWhenOff) _pad.Unplug();
@@ -794,6 +739,11 @@ static class Program
                     int w, nextWake = 0;
                     void Wake(int ms) { if (ms > 0) nextWake = nextWake == 0 ? ms : Math.Min(nextWake, ms); }
 
+                    if (p1 && fresh)
+                    {
+                        var r = XboxState.From(state, false);
+                        Live.Raw = new RawSticks(r.LX, r.LY, r.RX, r.RY, state.LT, state.RT);
+                    }
                     var x = XboxState.From(state, profile, _opt.Nintendo);
 
                     if (p1)
@@ -838,32 +788,6 @@ static class Program
                 if (p1) desktop.Process(new XboxState(), clock.ElapsedMilliseconds, out _); // release held mouse buttons if active
             }
         }
-    }
-
-    internal static void Apply(XboxState x, IXbox360Controller pad)
-    {
-        pad.SetButtonState(Xbox360Button.A, x.A);
-        pad.SetButtonState(Xbox360Button.B, x.B);
-        pad.SetButtonState(Xbox360Button.X, x.X);
-        pad.SetButtonState(Xbox360Button.Y, x.Y);
-        pad.SetButtonState(Xbox360Button.LeftShoulder, x.LB);
-        pad.SetButtonState(Xbox360Button.RightShoulder, x.RB);
-        pad.SetButtonState(Xbox360Button.Back, x.Back);
-        pad.SetButtonState(Xbox360Button.Start, x.Start);
-        pad.SetButtonState(Xbox360Button.Guide, x.Guide);
-        pad.SetButtonState(Xbox360Button.LeftThumb, x.LS);
-        pad.SetButtonState(Xbox360Button.RightThumb, x.RS);
-        pad.SetButtonState(Xbox360Button.Up, x.Up);
-        pad.SetButtonState(Xbox360Button.Right, x.Right);
-        pad.SetButtonState(Xbox360Button.Down, x.Down);
-        pad.SetButtonState(Xbox360Button.Left, x.Left);
-
-        pad.SetAxisValue(Xbox360Axis.LeftThumbX, x.LX);
-        pad.SetAxisValue(Xbox360Axis.LeftThumbY, x.LY);
-        pad.SetAxisValue(Xbox360Axis.RightThumbX, x.RX);
-        pad.SetAxisValue(Xbox360Axis.RightThumbY, x.RY);
-        pad.SetSliderValue(Xbox360Slider.LeftTrigger, x.LT);
-        pad.SetSliderValue(Xbox360Slider.RightTrigger, x.RT);
     }
 
     static Source? FindController(Options opt, HashSet<string> inUse, out string? problem)

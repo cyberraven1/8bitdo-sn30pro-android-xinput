@@ -105,7 +105,7 @@ static class ShortcutRunner
             case ShortcutAction.VolumeDown: Input.Combo(Keys.VolumeDown); break;
             case ShortcutAction.Mute: Input.Combo(Keys.VolumeMute); break;
             case ShortcutAction.ToggleDesktopMode:
-                DesktopMode.Active = !DesktopMode.Active;
+                DesktopMode.Toggle();
                 Live.Notices.Enqueue(DesktopMode.Active
                     ? "Desktop mode ON: left stick = mouse, A = click, B = right-click, right stick = scroll. View+Y to exit."
                     : "Desktop mode off: back to the Xbox controller.");

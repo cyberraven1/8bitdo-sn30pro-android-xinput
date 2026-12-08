@@ -82,6 +82,23 @@ sealed class TrayContext : ApplicationContext
                 DriverSetup.RestartApp(tray: false);
             }
         });
+        var update = new ToolStripMenuItem("Check for updates");
+        update.Click += async (_, _) =>
+        {
+            if (UpdateCheck.Available == null)
+            {
+                string result = await UpdateCheck.CheckNow(notifyIfCurrent: false);
+                if (UpdateCheck.Available == null) { MessageBox.Show(result, "SN30ProXInput"); return; }
+            }
+            if (MessageBox.Show($"SN30ProXInput {UpdateCheck.Available} is available (you have {Program.AppVersion}).\n\nOpen the download page?",
+                    "SN30ProXInput - update", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                UpdateCheck.OpenDownloadPage();
+        };
+        var autoUpdate = new ToolStripMenuItem("Check for updates automatically (once a day)") { CheckOnClick = true, Checked = Settings.Current.CheckForUpdates };
+        autoUpdate.CheckedChanged += (_, _) => Settings.Update(x => x.CheckForUpdates = autoUpdate.Checked);
+        menu.Opening += (_, _) => update.Text = UpdateCheck.Available != null ? $"Download update ({UpdateCheck.Available})..." : "Check for updates";
+        menu.Items.Add(update);
+        menu.Items.Add(autoUpdate);
         menu.Items.Add("Open troubleshooting log", null, (_, _) => OpenLog());
         menu.Items.Add("Exit (stop virtual controller)", null, (_, _) => ExitApp());
 
@@ -303,7 +320,7 @@ sealed class TrayContext : ApplicationContext
         _tray.Visible = false;
         _settings?.Close();
         _overlay?.Close();
-        DesktopMode.Active = false;
+        DesktopMode.Set(false);
         _viewer.CloseForExit();
         ExitThread();
     }

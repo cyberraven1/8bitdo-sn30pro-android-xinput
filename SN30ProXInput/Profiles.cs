@@ -17,6 +17,27 @@ readonly record struct WindowInfo(string ProcessName, string Title, int ProcessI
     delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
     const uint GW_OWNER = 4;
 
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int Size; public RECT Monitor, Work; public uint Flags; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint flags);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO mi);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hWnd, StringBuilder s, int max);
+
+    /// <summary>The window covers its whole monitor (a fullscreen or borderless game, or a fullscreen browser).</summary>
+    public bool Fullscreen { get; init; }
+
+    static bool CoversMonitor(IntPtr h)
+    {
+        var cls = new StringBuilder(64);
+        GetClassName(h, cls, cls.Capacity);
+        if (cls.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd") return false;   // the desktop itself
+        if (!GetWindowRect(h, out var r)) return false;
+        var mi = new MONITORINFO { Size = Marshal.SizeOf<MONITORINFO>() };
+        if (!GetMonitorInfo(MonitorFromWindow(h, 2), ref mi)) return false;
+        return r.L <= mi.Monitor.L && r.T <= mi.Monitor.T && r.R >= mi.Monitor.R && r.B >= mi.Monitor.B;
+    }
+
     public static WindowInfo? Foreground() => From(GetForegroundWindow());
 
     /// <summary>Visible, titled, top-level windows of other programs (for "Add game").</summary>
@@ -45,7 +66,7 @@ readonly record struct WindowInfo(string ProcessName, string Title, int ProcessI
         try
         {
             using var p = Process.GetProcessById((int)pid);
-            return new WindowInfo(p.ProcessName, sb.ToString(), (int)pid);
+            return new WindowInfo(p.ProcessName, sb.ToString(), (int)pid) { Fullscreen = CoversMonitor(h) };
         }
         catch { return null; }
     }
@@ -65,6 +86,7 @@ static class ProfileResolver
     public static event Action<ControlProfile>? Switched;
 
     static string? _lastProcess, _lastTitle;
+    static bool _lastFullscreen;
 
     public static void Start(CancellationToken ct)
     {
@@ -86,10 +108,13 @@ static class ProfileResolver
         lock (Gate)
         {
             var w = WindowInfo.Foreground();
+            bool programChanged = false;
             if (w is WindowInfo fg && fg.ProcessId != Environment.ProcessId)
             {
+                programChanged = fg.ProcessName != _lastProcess;
                 _lastProcess = fg.ProcessName;
                 _lastTitle = fg.Title;
+                _lastFullscreen = fg.Fullscreen;
             }
 
             var s = Settings.Current;
@@ -101,6 +126,11 @@ static class ProfileResolver
                     ?? s.Games.FirstOrDefault(g => g.Matches(_lastProcess, _lastTitle!))
                     ?? s.Default!;
             }
+
+            // Automatic desktop mode: the controller drives the mouse unless a game is in front
+            // (a game profile matches, or the window in front is fullscreen).
+            bool gameInFront = !next.IsDefault || _lastFullscreen;
+            DesktopMode.SetContext(desktop: _lastProcess != null && !gameInFront, programChanged);
 
             var prev = _active;
             _active = next;   // always take the newest object (settings edits replace profiles)

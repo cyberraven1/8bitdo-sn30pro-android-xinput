@@ -145,7 +145,7 @@ sealed class SettingsForm : Form
         var calibrate = new Button { Text = "Calibrate sticks...", Bounds = new Rectangle(8, y + 106, 150, 30) };
         calibrate.Click += (_, _) => Calibrate();
         p.Controls.Add(calibrate);
-        p.Controls.Add(new Label { Text = "Measures drift and reach, then sets the deadzones and sensitivity.", Location = new Point(166, y + 113), AutoSize = true, ForeColor = SystemColors.GrayText });
+        p.Controls.Add(new Label { Text = "Measures stick drift and reach for you.", Location = new Point(166, y + 113), AutoSize = true, ForeColor = SystemColors.GrayText });
 
         _browse.Click += (_, _) => BrowseExe();
         _name.TextChanged += (_, _) => Edit(q => q.Name = _name.Text.Trim(), refreshList: true);

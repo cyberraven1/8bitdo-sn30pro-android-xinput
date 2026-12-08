@@ -9,10 +9,13 @@ Xbox controllers.
 1. **Pair the controller with Windows.** Turn it on with the Xbox button, then hold the **pair** button (top, left
    of the Xbox button) for 3 seconds until the status light blinks quickly. In Windows Settings → Bluetooth & devices →
    Add device → Bluetooth, pick **8BitDo SN30 Pro for Android**.
-2. **Run `SN30ProXInput.exe`.** On first run it offers to install the two free drivers it needs, from their official
-   packages (Windows asks for admin permission):
-   - **ViGEmBus** creates the virtual Xbox controller that games see.
-   - **HidHide** hides the real 8BitDo from games, so they don't get double input.
+2. **Install and run SN30ProXInput.** Either run `SN30ProXInput-Setup.exe` (adds a Start Menu entry and an uninstaller,
+   no admin needed), or unzip `SN30ProXInput.zip` anywhere and run `SN30ProXInput.exe`. On first run it offers to install
+   the two free drivers it needs (Windows asks for admin permission):
+   - **ViGEmBus** creates the virtual Xbox controller that games see. Its official signed installer ships with the app
+     (in `drivers\`), so setup doesn't depend on a download.
+   - **HidHide** hides the real 8BitDo from games, so they don't get double input. It's installed with Windows Package
+     Manager (winget).
 
    The app then restarts. If the controller was already connected, turn it off and on once so HidHide can hide it.
 3. **Optional:** right-click the tray icon → **Start with Windows**, and → **Fix Bluetooth power settings...**
@@ -39,6 +42,7 @@ Turn the controller on. The app runs in the tray by the clock (possibly under th
   - **Start with Windows**
   - **Fix Bluetooth power settings...**
   - **Install / check drivers (ViGEmBus, HidHide)...**
+  - **Check for updates** and **Check for updates automatically (once a day)**
   - **Open troubleshooting log**
   - **Exit:** stops the virtual controller
 
@@ -64,6 +68,12 @@ Each profile has three pages:
   - **Swap sticks** and **D-pad moves the left stick** (for games without D-pad support)
 - **Remap:** make any button act as another button, a keyboard key, or nothing. This works for every button,
   including the D-pad, View, Menu, triggers and the Xbox button.
+
+**Calibrate sticks...** (General page) measures your controller for you: leave the sticks alone for 3 seconds, then roll
+both around their edges. It sets the deadzones from the measured drift, and raises sensitivity if a stick can't reach
+full output.
+
+**Import... / Export...** save the selected profile to a file or load one, for backups and sharing.
 
 **Default** is used whenever no game profile matches. To add a game profile:
 1. Start the game. For Xbox Cloud Gaming, open the game's page in the browser.
@@ -115,7 +125,9 @@ Gaming website. Games don't see the controller while it's on.
 | Menu | Start menu |
 | L3 / R3 | middle click / on-screen keyboard |
 
-Mouse and scroll speed are in Settings → **Desktop mode**.
+Mouse and scroll speed are in Settings → **Desktop mode**. The **Automatic** option there turns desktop mode on by itself
+whenever no game is in front (no game profile matches and the window in front isn't fullscreen), and off again when a
+game is. View+Y still overrides it until you switch to another program.
 
 ## Macros
 
@@ -150,6 +162,18 @@ The original values are saved in `%LOCALAPPDATA%\SN30ProXInput\bluetooth-power-b
 `tools\undo-bluetooth-power-fix.ps1` (run as administrator) puts them back. Re-pairing the controller creates a new
 Bluetooth link with power-saving on again. The app notices this when the controller connects and suggests running the
 fix again.
+
+## If the Xbox controller stops appearing (ViGEmBus)
+
+ViGEmBus is no longer developed. If a Windows update ever stops it loading, the app says so at startup ("ViGEmBus is
+installed but isn't working") and tray menu → **Install / check drivers...** reinstalls it from the copy that ships with
+the app. If that doesn't help, restart the PC and check the troubleshooting log.
+
+## Updates
+
+Once a day the app asks GitHub whether a newer release exists (it only reads the public release info; nothing about you
+or your PC is sent). When there is one, you get a notification and the tray menu shows **Download update**. Nothing is
+downloaded or installed automatically. Turn the daily check off in the tray menu.
 
 ## Connection stats and troubleshooting
 

@@ -52,7 +52,7 @@ if (-not $DryRun) { [IO.File]::WriteAllText((Resolve-Path $proj), $updated) }
 Step "Building release zips"
 & (Join-Path $PSScriptRoot 'build-release.ps1')
 if ($DryRun) { $xml | Set-Content $proj -NoNewline }   # put the version back
-$zips = Get-ChildItem (Join-Path $root 'release') -Filter *.zip | ForEach-Object FullName
+$zips = Get-ChildItem (Join-Path $root 'release') -File | Where-Object { $_.Extension -in '.zip', '.exe' } | ForEach-Object FullName
 
 # ---- 4) publish ----
 Step "Publishing $tag"
@@ -60,7 +60,7 @@ Run "commit the version change" { git commit -q -am "Release $tag" }
 Run "tag $tag" { git tag -a $tag -m "SN30ProXInput $Version" }
 Run "push the commit and tag to GitHub" { git push -q origin main $tag }
 $noteArgs = if ($Notes) { @('--notes', $Notes) } else { @('--generate-notes') }
-Run "create the GitHub release $tag with $($zips.Count) zip(s)" { gh release create $tag @zips --title "SN30ProXInput $Version" @noteArgs }
+Run "create the GitHub release $tag with $($zips.Count) file(s)" { gh release create $tag @zips --title "SN30ProXInput $Version" @noteArgs }
 
 if ($DryRun) { Step "Dry run finished - nothing was committed, pushed or published." }
 else { Step "Done: $(gh release view $tag --json url --jq .url)" }

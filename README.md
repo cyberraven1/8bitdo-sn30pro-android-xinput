@@ -7,6 +7,8 @@ Steam and every game that only supports Xbox controllers.
 On Windows, this controller normally shows up as a generic (DirectInput) gamepad that most games ignore.
 SN30ProXInput reads it and drives a virtual Xbox controller instead. No adapter needed.
 
+[![Build and test](https://github.com/cyberraven1/8bitdo-sn30pro-android-xinput/actions/workflows/build.yml/badge.svg)](https://github.com/cyberraven1/8bitdo-sn30pro-android-xinput/actions/workflows/build.yml)
+
 ![Live controller view](docs/screenshot.png)
 
 ## Features
@@ -22,18 +24,21 @@ SN30ProXInput reads it and drives a virtual Xbox controller instead. No adapter 
 - **Macros:** record and replay button/stick sequences
 - **Two controllers:** a second SN30 Pro for Android becomes player 2
 - **Runs in the tray**, starts with Windows, reconnects automatically
-- **Automatic setup:** installs the two drivers it needs on first run
+- **Stick calibration** that measures drift and reach and sets the deadzones for you
+- **Profile import/export**, daily **update check**
+- **Automatic setup:** installs the two drivers it needs on first run; ViGEmBus ships with the app
 - **Bluetooth power fix** for controllers that stop responding while still connected
 
 ## Download and install
 
-1. Download `SN30ProXInput.zip` from the [latest release](../../releases/latest) and unzip it anywhere.
+1. From the [latest release](../../releases/latest), download either `SN30ProXInput-Setup.exe` (installer with a
+   Start Menu entry and uninstaller) or `SN30ProXInput.zip` (portable: unzip it anywhere).
 2. Pair the controller with Windows: turn it on, hold the **pair** button for 3 seconds, then Windows Settings →
    Bluetooth & devices → Add device → **8BitDo SN30 Pro for Android**.
-3. Run `SN30ProXInput.exe`. On first run it offers to install
-   [ViGEmBus](https://github.com/nefarius/ViGEmBus) (virtual Xbox controller) and
+3. Run SN30ProXInput. On first run it offers to install
+   [ViGEmBus](https://github.com/nefarius/ViGEmBus) (virtual Xbox controller; its official installer is included) and
    [HidHide](https://github.com/nefarius/HidHide) (hides the real controller so games don't get double input).
-   Windows asks for admin permission once.
+   Windows asks for admin permission.
 
 No .NET installation needed. Requires Windows 10 or 11 (64-bit).
 
@@ -51,10 +56,12 @@ These are hardware limits of the SN30 Pro for Android, confirmed by testing and 
 Requires the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) on Windows.
 
 ```powershell
+dotnet test SN30ProXInput.sln -c Release     # run the automated tests
 dotnet publish SN30ProXInput -c Release -o dist
 ```
 
-`tools\build-release.ps1` builds the standalone release zip (no .NET needed to run it).
+`tools\build-release.ps1` builds the release zips, and the installer if [Inno Setup 6](https://jrsoftware.org/isinfo.php)
+is installed.
 `tools\publish-release.ps1 -Version X.Y.Z` sets the version, builds both zips, tags the commit and publishes the
 GitHub release in one step (add `-DryRun` to try it without publishing).
 

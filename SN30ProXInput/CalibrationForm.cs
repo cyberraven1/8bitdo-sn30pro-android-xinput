@@ -74,11 +74,11 @@ sealed class CalibrationForm : Form
 {
     enum Phase { Intro, Rest, Rotate, Done }
 
-    readonly Label _text = new() { Bounds = new Rectangle(16, 12, 468, 58) };
-    readonly Panel _view = new DoubleBufferedPanel { Bounds = new Rectangle(16, 74, 468, 200) };
-    readonly ProgressBar _bar = new() { Bounds = new Rectangle(16, 282, 468, 14) };
-    readonly Button _next = new() { Text = "Start", Bounds = new Rectangle(318, 306, 80, 30) };
-    readonly Button _cancel = new() { Text = "Cancel", Bounds = new Rectangle(404, 306, 80, 30), DialogResult = DialogResult.Cancel };
+    readonly Label _text = new() { Bounds = new Rectangle(16, 12, 468, 76) };
+    readonly Panel _view = new DoubleBufferedPanel { Bounds = new Rectangle(16, 92, 468, 200) };
+    readonly ProgressBar _bar = new() { Bounds = new Rectangle(16, 300, 468, 14) };
+    readonly Button _next = new() { Text = "Start", Bounds = new Rectangle(318, 324, 80, 30) };
+    readonly Button _cancel = new() { Text = "Cancel", Bounds = new Rectangle(404, 324, 80, 30), DialogResult = DialogResult.Cancel };
     readonly System.Windows.Forms.Timer _timer = new() { Interval = 16 };
     readonly CalibrationMeter _meter = new();
     readonly string _profileName;
@@ -100,7 +100,7 @@ sealed class CalibrationForm : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(500, 348);
+        ClientSize = new Size(500, 366);
         Controls.AddRange(new Control[] { _text, _view, _bar, _next, _cancel });
         CancelButton = _cancel;
 
